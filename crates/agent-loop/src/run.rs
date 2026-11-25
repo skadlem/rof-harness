@@ -181,6 +181,8 @@ pub struct RunConfig {
     /// Budget line in requests left, sized by the last request, without the
     /// ambiguous `N/M` form (`--budget-line requests`).
     pub budget_requests: bool,
+    /// Opt-in one-shot in-context self-verification hold before Done (default false).
+    pub self_verify: bool,
 }
 
 impl Default for RunConfig {
@@ -210,6 +212,7 @@ impl Default for RunConfig {
             observation_keep: 5,
             stall_threshold: 0,
             budget_requests: false,
+            self_verify: false,
         }
     }
 }

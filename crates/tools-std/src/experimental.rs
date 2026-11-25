@@ -494,7 +494,8 @@ impl Tool for Shell {
         ToolDefinition {
             name: "shell".into(),
             description:
-                "run an explicitly enabled shell command through the configured exec wrapper".into(),
+                "run a shell command via sh -lc (supports pipes, &&, redirects, and shell syntax)"
+                    .into(),
             schema: cmd_schema(),
         }
     }

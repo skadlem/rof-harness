@@ -275,13 +275,29 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
         default = await self.run_agent()
         self.assertNotIn("--exec-output", default)
         self.assertNotIn("--rollback-scope", default)
+        self.assertNotIn("--budget-wallclock-secs", default)
+        self.assertNotIn("--self-verify", default)
         self.assertNotIn("--stream", default)
         argv = await self.run_agent(
-            exec_output="head-tail", rollback_scope="errors", stream=True
+            exec_output="head-tail",
+            rollback_scope="errors",
+            budget_wallclock_secs=7200,
+            self_verify=True,
+            stream=True,
         )
         self.assertEqual(argv[argv.index("--exec-output") + 1], "head-tail")
         self.assertEqual(argv[argv.index("--rollback-scope") + 1], "errors")
+        self.assertEqual(argv[argv.index("--budget-wallclock-secs") + 1], "7200")
+        self.assertEqual(argv[argv.index("--self-verify") + 1], "on")
         self.assertEqual(argv[argv.index("--stream") + 1], "on")
+        with self.assertRaises(ValueError):
+            RofOptions(runtime_dir=Path("/tmp"), budget_wallclock_secs=0)
+        with self.assertRaises(ValueError):
+            RofOptions(
+                runtime_dir=Path("/tmp"),
+                self_verify=True,
+                completion_check="pytest",
+            )
 
     async def test_only_graded_exit_codes_pass(self):
         for code in (0, 3, 8):

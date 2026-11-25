@@ -33,6 +33,7 @@ class RofOptions(InstalledAgentOptions):
     budget_steps: int = Field(default=60, gt=0)
     budget_actions: int = Field(default=120, gt=0)
     budget_usd: float | None = Field(default=None, ge=0)
+    budget_wallclock_secs: int | None = Field(default=None, gt=0)
     max_tokens: int | None = Field(default=8000, ge=0)
     budget_shape: Literal["gross", "miss-plus-out"] = "gross"
     observation_keep: int | None = Field(default=None, gt=0)
@@ -56,12 +57,15 @@ class RofOptions(InstalledAgentOptions):
     thinking_keep: int | None = Field(default=None, gt=0)
     exec_output: Literal["legacy", "head-tail"] = "legacy"
     rollback_scope: Literal["all", "errors"] = "all"
+    self_verify: bool = False
     stream: bool = False
 
     @model_validator(mode="after")
     def validate_evidence(self):
         if self.repo_evidence and not self.repo_lookup:
             raise ValueError("repo_evidence requires repo_lookup")
+        if self.self_verify and self.completion_check is not None:
+            raise ValueError("self_verify cannot be combined with completion_check")
         if self.checkpoint_sources and self.compaction is None:
             raise ValueError("checkpoint_sources requires compaction")
         if self.compaction is not None:
@@ -197,6 +201,10 @@ class RofAgent(BaseInstalledAgent):
             args.extend(
                 ("--budget-spend-cents", str(round(self.options.budget_usd * 100)))
             )
+        if self.options.budget_wallclock_secs is not None:
+            args.extend(
+                ("--budget-wallclock-secs", str(self.options.budget_wallclock_secs))
+            )
         if self.options.archive_output:
             args.extend(("--archive-output", "on"))
         if self.options.shell:
@@ -237,6 +245,8 @@ class RofAgent(BaseInstalledAgent):
             args.extend(("--exec-output", self.options.exec_output))
         if self.options.rollback_scope != "all":
             args.extend(("--rollback-scope", self.options.rollback_scope))
+        if self.options.self_verify:
+            args.extend(("--self-verify", "on"))
         if self.options.stream:
             args.extend(("--stream", "on"))
         command = (

@@ -63,7 +63,9 @@ availability in the current Harbor pilot.
 | `--history-read on` | Restore a historical observation from the current primary WAL; advertises IDs on collapsed results | off |
 | `--checkpoint-sources on` | Label checkpoint facts, hypotheses and plans against the exact supplied source prefix | off |
 | `--multi-edit on` | Validate a set of file edits before applying them | off |
+| `--self-verify on` | Hold first `Done` once in-context to re-check requirements and run edge-case verification | off |
 | `--review on` | Run one fresh-context review and, for a concrete finding, one repair continuation | off |
+| `--budget-wallclock-secs N` | Override the run wallclock cap (`N > 0` seconds) | 900s preset / 3600s flagged |
 | `--procedure-file PATH` | Load an applicable procedure with a recorded digest (repeatable) | none |
 
 `--compaction FRAC` stays off by default; enabling it requires positive

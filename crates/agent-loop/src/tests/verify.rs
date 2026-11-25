@@ -1,7 +1,7 @@
 use crate::proof::outcome_to_result;
 use crate::request::build_request;
 use crate::verify::is_verification_call;
-use crate::verify::VERIFY_NUDGE;
+use crate::verify::{SELF_VERIFY_DIRECTIVE, VERIFY_NUDGE};
 use crate::*;
 use agent_event::Emitter;
 use agent_log::ItemKind;
@@ -982,4 +982,66 @@ async fn char_verify_hold_event_and_log_sequence() {
     assert_eq!(reqs.len(), 3, "held declare adds one round trip");
     assert!(check_pairing(emitter.history()));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn self_verify_hold_fires_once_with_steer_off_and_respects_guards() {
+    let cfg = RunConfig {
+        self_verify: true,
+        steer: false,
+        incentives: IncentivesLevel::Base,
+        ..RunConfig::default()
+    };
+
+    // Zero actions: does not fire.
+    let mut s0 = LoopState::new();
+    let out0 = s0.step_claim(assistant(vec![]), StopReason::Stop, &cfg);
+    assert!(matches!(out0, ClaimOutcome::Done));
+    assert!(s0.verify.hold.is_none());
+
+    // After >=1 action: fires once even with steer=false, then second Done settles cleanly.
+    let mut s1 = LoopState::new();
+    s1.budget.counters_mut().actions_this_trial = 1;
+    let first = s1.step_claim(assistant(vec![]), StopReason::Stop, &cfg);
+    assert!(matches!(first, ClaimOutcome::VerifyHold));
+    assert_eq!(s1.verify.hold.as_deref(), Some(SELF_VERIFY_DIRECTIVE));
+    assert!(s1.verify.self_verify_done);
+    s1.verify.hold = None;
+    let second = s1.step_claim(assistant(vec![]), StopReason::Stop, &cfg);
+    assert!(matches!(second, ClaimOutcome::Done));
+    assert!(s1.verify.hold.is_none());
+
+    // Budget exceeded: does not fire.
+    let mut s2 = LoopState::new();
+    s2.budget.counters_mut().actions_this_trial = 1;
+    s2.budget.counters_mut().tokens = s2.budget.config().max_tokens;
+    assert!(matches!(
+        s2.step_claim(assistant(vec![]), StopReason::Stop, &cfg),
+        ClaimOutcome::Done
+    ));
+    assert!(s2.verify.hold.is_none());
+
+    // Fewer than 2 steps left: does not fire.
+    let mut s3 = LoopState::new();
+    s3.budget.counters_mut().actions_this_trial = 1;
+    let max_steps = s3.budget.config().max_steps.get();
+    s3.budget.counters_mut().steps = max_steps - 1;
+    assert!(matches!(
+        s3.step_claim(assistant(vec![]), StopReason::Stop, &cfg),
+        ClaimOutcome::Done
+    ));
+    assert!(s3.verify.hold.is_none());
+
+    // completion_check set: does not fire.
+    let mut s4 = LoopState::new();
+    s4.budget.counters_mut().actions_this_trial = 1;
+    let cfg_cc = RunConfig {
+        completion_check: Some("pytest".into()),
+        ..cfg
+    };
+    assert!(matches!(
+        s4.step_claim(assistant(vec![]), StopReason::Stop, &cfg_cc),
+        ClaimOutcome::Done
+    ));
+    assert!(s4.verify.hold.is_none());
 }

@@ -197,7 +197,9 @@ inside the task container.
   `--budget-tokens 0` uncaps cumulative tokens (the budget line omits the token segment);
   `--budget-spend-cents 0` disables the spend cap (`--max-tokens 0|omit` omits `max_tokens` on the
   wire so the endpoint uses its native default; the overflow retry ladder raises up to
-  `MAX_TOKENS_CEILING = 393_216`).
+  `MAX_TOKENS_CEILING = 393_216`). `--budget-wallclock-secs N` (`N > 0`, opt-in) overrides the
+  wallclock cap. `--self-verify on` (default off, unmeasured; conflicts with `--completion-check`
+  and `--review on`) adds one in-context self-verification hold before `Done`.
 - Any explicit budget flag lifts the preset's 900s wall-clock cap to the
   LongTask 3600s allowance: the wall is the measured runaway guard for 20-step
   default batches, never part of a flagged recipe (measured 2026-10-08: v0 sweep

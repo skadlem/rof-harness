@@ -11,9 +11,10 @@ use provider_openai::EndpointProfile;
 
 use crate::workdir::resolve_log_path;
 
-pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--workdir must be a disposable dir: never /, $HOME, or the harness checkout) --model ID [--endpoint URL] [--api-key-env NAME] [--header NAME:VALUE] [--allow-cmd CMD...] [--budget-steps N] [--budget-actions N] [--budget-tokens N] [--budget-spend-cents N] [--budget-shape gross|miss-plus-out] [--exec-policy allowlist|any] [--max-tokens N|omit] [--reasoning-effort LEVEL] [--steer on|off] [--streak-steer on|off] [--deliverable PATH]... [--deliverable-steer on|off] [--workflow legacy|minimal] [--observation-keep N] [--preserve-failed-checks on|off] [--rollback-scope all|errors] [--exec-output legacy|head-tail] [--stall-threshold N] [--budget-line legacy|requests] [--archive-output on|off] [--shell on|off] [--processes on|off] [--multi-edit on|off] [--stream on|off] [--mcp 'CMD ARGS']... [--context-file PATH]... [--proof-cmd CMD] [--completion-check CMD] [--repo-lookup on|off] [--repo-evidence on|off] [--incentives LEVEL] [--bets] [--compaction FRAC --context-capacity N --output-reserve N] [--checkpoint-sources on|off] [--history-read on|off] [--review on|off] [--procedure-file PATH]... [--dump-events PATH] [--log-path PATH] [--no-log] [--resume LOG] [--keep-thinking] [--thinking-keep N] [--collapse-hysteresis N] [--allow-dirty-workdir] [--allow-inert-spend-cap] [--pass-env NAME]... [--agents FILE]
+pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--workdir must be a disposable dir: never /, $HOME, or the harness checkout) --model ID [--endpoint URL] [--api-key-env NAME] [--header NAME:VALUE] [--allow-cmd CMD...] [--budget-steps N] [--budget-actions N] [--budget-tokens N] [--budget-spend-cents N] [--budget-wallclock-secs N] [--budget-shape gross|miss-plus-out] [--exec-policy allowlist|any] [--max-tokens N|omit] [--reasoning-effort LEVEL] [--steer on|off] [--streak-steer on|off] [--deliverable PATH]... [--deliverable-steer on|off] [--workflow legacy|minimal] [--observation-keep N] [--preserve-failed-checks on|off] [--rollback-scope all|errors] [--exec-output legacy|head-tail] [--stall-threshold N] [--budget-line legacy|requests] [--archive-output on|off] [--shell on|off] [--processes on|off] [--multi-edit on|off] [--stream on|off] [--mcp 'CMD ARGS']... [--context-file PATH]... [--proof-cmd CMD] [--completion-check CMD] [--self-verify on|off] [--repo-lookup on|off] [--repo-evidence on|off] [--incentives LEVEL] [--bets] [--compaction FRAC --context-capacity N --output-reserve N] [--checkpoint-sources on|off] [--history-read on|off] [--review on|off] [--procedure-file PATH]... [--dump-events PATH] [--log-path PATH] [--no-log] [--resume LOG] [--keep-thinking] [--thinking-keep N] [--collapse-hysteresis N] [--allow-dirty-workdir] [--allow-inert-spend-cap] [--pass-env NAME]... [--agents FILE]
 --budget-tokens N: cumulative token cap (0 = uncapped; default preset 50000)
 --budget-spend-cents N: spend cap in USD cents (0 = uncapped; default preset 400 = $4.00)
+--budget-wallclock-secs N: wallclock cap in seconds (N > 0; default 900s preset or 3600s when budget flags are set)
 --max-tokens N|omit: per-request output token cap (0 or omit leaves max_tokens off the wire for the server default; default 8000)
 --dump-events PATH: JSONL, one event per line (LF); replaces any previous dump at PATH
 --log-path PATH: fail-closed WAL (default <workdir>/.rof-events.jsonl)
@@ -43,6 +44,7 @@ pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--work
 --agents FILE: opt-in stage-1 agent tree JSON (spawn/wait for read-only children, pool carved from --budget-tokens; conflicts with --review on; default off)
 --repo-evidence on|off: enriched bounded definition/test/config candidates; requires --repo-lookup on (default off)
 --completion-check CMD: exact public test command checked on Done, at most one repair and two checks within the original caps; argv, no shell; cannot combine with --review on (default unset)
+--self-verify on|off: opt-in one-shot in-context self-verification hold before Done; conflicts with --completion-check and --review on (default off)
 --review on|off: opt-in bounded fresh-context read-only defect review and one repair continuation; default off
 --procedure-file PATH: add a validated JSON procedure record (repeatable); only case-insensitive literal cue matches are injected, with bounded text and explicit source repositories
 exit codes: 0 done, 2 usage/parse, 3 run failure (halt/cancel/provider), 4 missing credentials, 5 log failure, 6 snapshot failure, 7 input/config failure, 8 unmet completion predicate";
@@ -73,6 +75,7 @@ pub(crate) struct Args {
     /// Explicit USD cent cap (`Some(0)` disables the spend cap; `None` keeps
     /// the preset `$4.00` cap).
     pub budget_spend_cents: Option<u64>,
+    pub budget_wallclock_secs: Option<u64>,
     /// Token-cap accounting shape (`None` = the loop default `Gross`);
     /// `MissPlusOut` is a different estimand — never mixed with Gross rows.
     pub budget_shape: Option<agent_loop::BudgetShape>,
@@ -154,6 +157,7 @@ pub(crate) struct Args {
     pub repo_lookup: bool,
     pub repo_evidence: bool,
     pub multi_edit: bool,
+    pub self_verify: bool,
     pub review: bool,
     pub procedure_files: Vec<PathBuf>,
     /// `--agents FILE`: validated stage-1 agent tree (spawn/wait tools).
@@ -231,6 +235,7 @@ struct RunBuilder {
     budget_actions: Option<u32>,
     budget_tokens: Option<u64>,
     budget_spend_cents: Option<u64>,
+    budget_wallclock_secs: Option<u64>,
     budget_shape: Option<agent_loop::BudgetShape>,
     max_tokens: Option<usize>,
     context_files: Vec<String>,
@@ -273,6 +278,7 @@ struct RunBuilder {
     repo_lookup: Option<bool>,
     repo_evidence: Option<bool>,
     multi_edit: Option<bool>,
+    self_verify: bool,
     review: bool,
     procedure_files: Vec<PathBuf>,
     agents: Option<crate::agents::Config>,
@@ -422,6 +428,11 @@ fn set_multi_edit(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
 
 fn set_review(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
     b.review = parse_toggle("--review", v)?;
+    Ok(())
+}
+
+fn set_self_verify(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    b.self_verify = parse_toggle("--self-verify", v)?;
     Ok(())
 }
 
@@ -584,6 +595,15 @@ fn set_budget_tokens(b: &mut RunBuilder, v: Option<String>) -> Result<(), String
 
 fn set_budget_spend_cents(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
     b.budget_spend_cents = Some(parse_int("--budget-spend-cents", "non-negative", v)?);
+    Ok(())
+}
+
+fn set_budget_wallclock_secs(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    let secs: u64 = parse_int("--budget-wallclock-secs", "positive", v)?;
+    if secs == 0 {
+        return Err("--budget-wallclock-secs must be > 0".into());
+    }
+    b.budget_wallclock_secs = Some(secs);
     Ok(())
 }
 
@@ -820,6 +840,11 @@ const RUN_FLAGS: &[Flag<RunBuilder>] = &[
         set: set_review,
     },
     Flag {
+        name: "--self-verify",
+        takes_value: true,
+        set: set_self_verify,
+    },
+    Flag {
         name: "--procedure-file",
         takes_value: true,
         set: set_procedure_file,
@@ -933,6 +958,11 @@ const RUN_FLAGS: &[Flag<RunBuilder>] = &[
         name: "--budget-spend-cents",
         takes_value: true,
         set: set_budget_spend_cents,
+    },
+    Flag {
+        name: "--budget-wallclock-secs",
+        takes_value: true,
+        set: set_budget_wallclock_secs,
     },
     Flag {
         name: "--exec-policy",
@@ -1049,6 +1079,12 @@ fn parse_cmd(argv: &[String], cmd: &str, usage: &str) -> Result<Args, String> {
     if b.completion_check.is_some() && b.review {
         return Err("--completion-check cannot be combined with --review on".into());
     }
+    if b.self_verify && b.review {
+        return Err("--self-verify cannot be combined with --review on".into());
+    }
+    if b.self_verify && b.completion_check.is_some() {
+        return Err("--self-verify cannot be combined with --completion-check".into());
+    }
     if b.history_read.unwrap_or(false) && b.no_log {
         return Err("--history-read on requires the current run WAL; remove --no-log".into());
     }
@@ -1096,6 +1132,7 @@ fn parse_cmd(argv: &[String], cmd: &str, usage: &str) -> Result<Args, String> {
         budget_actions: b.budget_actions,
         budget_tokens: b.budget_tokens,
         budget_spend_cents: b.budget_spend_cents,
+        budget_wallclock_secs: b.budget_wallclock_secs,
         budget_shape: b.budget_shape,
         dump_events: b.dump_events,
         log_path: b.log_path,
@@ -1135,6 +1172,7 @@ fn parse_cmd(argv: &[String], cmd: &str, usage: &str) -> Result<Args, String> {
         repo_lookup: b.repo_lookup.unwrap_or(false),
         repo_evidence: b.repo_evidence.unwrap_or(false),
         multi_edit: b.multi_edit.unwrap_or(false),
+        self_verify: b.self_verify,
         review: b.review,
         procedure_files: b.procedure_files,
         agents: b.agents,
@@ -1190,6 +1228,9 @@ pub(crate) fn budget_for(args: &Args) -> Result<BudgetGuard, String> {
         // LongTask 3600s allowance stays as the runaway guard: it cannot
         // bind at the measured slowest pace (55s/step x 60 = 3300s).
         b.max_wallclock = Duration::from_secs(3600);
+    }
+    if let Some(secs) = args.budget_wallclock_secs {
+        b.max_wallclock = Duration::from_secs(secs);
     }
     if let Some(n) = args.budget_steps {
         b = with_steps(b, NonZeroU32::new(n).expect("parse rejects 0"));
@@ -1324,6 +1365,7 @@ pub(crate) fn run_config(args: &Args) -> RunConfig {
         observation_keep: args.observation_keep.unwrap_or(dflt.observation_keep),
         stall_threshold: args.stall_threshold.unwrap_or(dflt.stall_threshold),
         budget_requests: args.budget_requests,
+        self_verify: args.self_verify,
         ..RunConfig::default()
     };
     cfg.thinking_keep = args.thinking_keep.unwrap_or(dflt.thinking_keep);
@@ -1405,6 +1447,7 @@ mod tests {
                 budget_actions: Some(9),
                 budget_tokens: None,
                 budget_spend_cents: None,
+                budget_wallclock_secs: None,
                 budget_shape: Some(agent_loop::BudgetShape::MissPlusOut),
                 context_files: vec!["app/a.py".into()],
                 max_tokens: None,
@@ -1447,6 +1490,7 @@ mod tests {
                 repo_lookup: false,
                 repo_evidence: false,
                 multi_edit: false,
+                self_verify: false,
                 review: false,
                 procedure_files: Vec::new(),
                 agents: None,
@@ -2312,5 +2356,39 @@ mod tests {
             "0",
         ]))
         .is_ok());
+    }
+
+    #[test]
+    fn budget_wallclock_and_self_verify_flags() {
+        let plain = parse_args(&run_min(&[])).unwrap();
+        assert_eq!(plain.budget_wallclock_secs, None);
+        assert!(!plain.self_verify);
+        assert!(!run_config(&plain).self_verify);
+
+        let mut custom = parse_args(&run_min(&[
+            "--budget-wallclock-secs",
+            "7200",
+            "--self-verify",
+            "on",
+        ]))
+        .unwrap();
+        custom.model = "deepseek-flash".into();
+        assert_eq!(custom.budget_wallclock_secs, Some(7200));
+        assert!(custom.self_verify);
+        assert!(run_config(&custom).self_verify);
+        assert_eq!(
+            budget_for(&custom).unwrap().config().max_wallclock,
+            Duration::from_secs(7200)
+        );
+
+        assert!(parse_args(&run_min(&["--budget-wallclock-secs", "0"])).is_err());
+        assert!(parse_args(&run_min(&["--self-verify", "on", "--review", "on"])).is_err());
+        assert!(parse_args(&run_min(&[
+            "--self-verify",
+            "on",
+            "--completion-check",
+            "pytest"
+        ]))
+        .is_err());
     }
 }

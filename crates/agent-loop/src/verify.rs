@@ -10,6 +10,8 @@ use tool_core::{ToolCall, ToolResult, TOOL_EDIT, TOOL_EXEC, TOOL_TEST, TOOL_WRIT
 /// plus the per-run budget. Full incentives only; Base/Contract never see it.
 pub(crate) const VERIFY_NUDGE: &str = "Unverified declare held: no passing verification run since your last write. Either run the task's verification now, or state exactly what blocks it (missing tool/package/file) and what you verified instead. Declaring without one of those two is not completing.";
 pub(crate) const VERIFY_NUDGE_CAP: u32 = 2;
+/// One-shot opt-in in-context self-verification hold (`--self-verify on`, default off).
+pub(crate) const SELF_VERIFY_DIRECTIVE: &str = "Before finishing, re-read every requirement and edge case in the original task instruction against your actual workspace files and outputs. Run a concrete programmatic verification check covering edge cases you have not yet tested; if anything fails or is missing, fix it and re-verify before replying with your final summary.";
 
 /// Mid-run verification nudge state (Full incentives only): nudges used
 /// (cap [`VERIFY_NUDGE_CAP`]), edits at the last nudge (a second declare
@@ -20,6 +22,7 @@ pub struct VerifyState {
     pub nudges_used: u32,
     pub edits_at_last_nudge: u32,
     pub verified_since_write: bool,
+    pub self_verify_done: bool,
     pub hold: Option<String>,
 }
 
@@ -172,6 +175,24 @@ impl LoopState {
     pub(crate) fn verify_nudge_due(&mut self, cfg: &RunConfig) -> Option<String> {
         if cfg.completion_check.is_some() {
             return None;
+        }
+        if cfg.self_verify {
+            if self.verify.self_verify_done {
+                return None;
+            }
+            if self.budget.counters().actions_this_trial == 0 {
+                return None;
+            }
+            if self.budget.exceeded().is_some() {
+                return None;
+            }
+            let bcfg = self.budget.config();
+            let counters = self.budget.counters();
+            if bcfg.max_steps.get().saturating_sub(counters.steps) < 2 {
+                return None;
+            }
+            self.verify.self_verify_done = true;
+            return Some(SELF_VERIFY_DIRECTIVE.into());
         }
         if !cfg.steer || cfg.incentives < IncentivesLevel::Full {
             return None;
