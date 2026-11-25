@@ -6,22 +6,24 @@ Ordered and spend-gated plan of open work. Decision records and measurements liv
 
 ## Open work (ordered)
 
-1. **TB4.1 CPU option screen (0/48 at 300k), uncapped calibration (0/2), off-peak streaming pass (0/4, 66/85 subtests), & floor calibration + audits (1/3 graded solves, 5/6 free oracles, 2026-11-25):**
+1. **TB4.1 CPU capability loop (`0/48` at 300k → `1/3` floor → `+9` subtests `--self-verify on`, 2026-11-25..26):**
    [2026-11-25-tb41-option-screen](experiments/2026-11-25-tb41-option-screen.md),
    [2026-11-25-tb41-uncapped-calib](experiments/2026-11-25-tb41-uncapped-calib.md),
-   [2026-11-25-tb41-offpeak-streaming](experiments/2026-11-25-tb41-offpeak-streaming.md), and
-   [2026-11-25-tb41-floor-and-trace-audit](experiments/2026-11-25-tb41-floor-and-trace-audit.md).
+   [2026-11-25-tb41-offpeak-streaming](experiments/2026-11-25-tb41-offpeak-streaming.md),
+   [2026-11-25-tb41-floor-and-trace-audit](experiments/2026-11-25-tb41-floor-and-trace-audit.md), and
+   [2026-11-26-tb41-dev-ablation-self-verify-shell](experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md).
    Plumbing landed in `bd482ba` + `47e9811` (uncapped tokens, USD spend cap, omitted `max_tokens`,
-   384K ceiling, SSE per-chunk idle timeout, `usage_unknown` propagation, Harbor `stream`).
-   The follow-up off-peak floor pass on the frozen 5-dev / 4-holdout TB4.1 CPU slice (`$0.73` live,
-   `.env.deepseek` `$0.14 USD` remaining, Pi key `¥157.46 CNY` untouched) achieved **98.6% cache hit**
-   and **1/3 graded solves** (`payments-pipeline-fix` **1.0** `3/3`, `cargo-flight-dispatch` 32/40,
-   `interleaved-vigenere` 5/6) plus `1` `InfraFailure` (`freight-dispatch-shift` 300 s verifier
-   compose timeout; separate replay `6/9`). Read-only WAL & `goose/` audits showed `--review on` is
-   structurally broken as-is (2-call cap, 12K patch cut, cold repair). Defaults unchanged. Next:
-   expose `--budget-wallclock-secs` (zero-spend), then after top-up/key authorization run paired
-   single-knob ablations (`--shell on`, `--exec-output head-tail` + `--rollback-scope errors` +
-   `--workflow minimal`, and an in-context self-verification turn) on the 5-dev / 4-holdout split.
+   384K ceiling, SSE per-chunk idle timeout, `usage_unknown` propagation, Harbor `stream`) and `e5684fb`
+   (opt-in `--budget-wallclock-secs` and one-shot in-context `--self-verify on|off`, plus `harbor_rof.py`
+   `stdout=None` guard). Off-peak floor pass hit **98.6% cache hit** and **`1/3` graded solves**
+   (`payments-pipeline-fix` **1.0** `3/3`). On the authorized Pi key (`¥150.98 → ¥143.05 CNY`, `¥7.93 CNY`
+   spent, `.env.deepseek` `$0.14 USD`, campaign live `~$6.26 USD`), the 3-arm off-peak ablation completed
+   `12/12` clean trials on Tasks 1–4 (`0/4` solves) and stopped at `14/15` on `2` PID-1 `supervisord`
+   container-kills in `payments-pipeline-fix`: `--shell on` gave `0` subtest gain (`82/111` vs `82/111`,
+   `1.73×` CNY) while `--self-verify on` gave **`+9` subtests** (`91/111`, `bun` `26→33/37`, `heat-pump`
+   `14→16/21`, `0` regressions, `4/4` holds, `96.9%` cache). Defaults unchanged; 4 holdouts untouched.
+   Next: zero-spend WAL audit of Tasks 1–4 ceilings before testing combined diagnostic/rollback flags
+   (`--exec-output head-tail` + `--rollback-scope errors` + `--workflow minimal` with `--self-verify on`).
 2. **Phased capability sequence (2026-11-11):**
    [capability-phases](superpowers/plans/2026-11-11-capability-phases.md). Phases 0–4 landed
    locally and opt-in ([phase-0-2](phase-0-2-implementation.md),

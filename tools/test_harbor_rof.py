@@ -306,6 +306,15 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(code=code), self.assertRaises(RuntimeError):
                 await self.run_agent(exit_code=code)
 
+    async def test_none_stdout_raises_runtime_error(self):
+        async def none_exec(_self, *, command, **kwargs):
+            return SimpleNamespace(stdout=None, return_code=137)
+
+        with patch.object(FakeEnvironment, "exec", none_exec), self.assertRaisesRegex(
+            RuntimeError, "exit 137"
+        ):
+            await self.run_agent()
+
     def test_usage_is_withheld_after_unknown_usage(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

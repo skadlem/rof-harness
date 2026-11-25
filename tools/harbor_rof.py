@@ -268,12 +268,13 @@ class RofAgent(BaseInstalledAgent):
             env={"OPENAI_API_KEY": access.api_key},
         )
         marker = "ROF_EXIT_CODE="
-        if marker not in result.stdout:
+        stdout = result.stdout or ""
+        if marker not in stdout:
             raise RuntimeError(
                 f"ROF launcher/bootstrap failed (exit {result.return_code})"
             )
         try:
-            exit_code = int(result.stdout.split(marker)[-1].strip())
+            exit_code = int(stdout.split(marker)[-1].strip())
         except ValueError as exc:
             raise RuntimeError("ROF launcher returned an invalid exit code") from exc
         # 0 done, 3 halt/cancel/provider failure, 8 unmet completion check are

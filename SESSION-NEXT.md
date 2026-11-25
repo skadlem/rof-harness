@@ -1,30 +1,27 @@
-# Session handoff · 2026-11-25
+# Session handoff · 2026-11-26
 
-## Pick up here: non-zero TB4.1 floor established (`1/3` graded, `payments-pipeline-fix` 1.0); `.env.deepseek` at `$0.14`
+## Pick up here: `--self-verify on` +9 subtests (`91/111` vs `82/111`), `--shell on` 0 gain; Pi key at `¥143.05 CNY`
 
-The frozen 5-dev / 4-holdout TB4.1 CPU split is ready and the off-peak floor pass
-([2026-11-25-tb41-floor-and-trace-audit](docs/experiments/2026-11-25-tb41-floor-and-trace-audit.md),
-`47e9811`, `append_1000` + `stream=True` + uncapped tokens + `budget_usd=0.60` + omitted
-`max_tokens`) established a **non-zero control solve floor** (`$0.87 → $0.14` live USD,
-**`$0.73` live spent** across 4 runs, **98.6% pooled cache hit**, 0 timeouts):
+Off-peak 3-arm single-knob ablation on the frozen 5-dev TB4.1 CPU split ([2026-11-26-tb41-dev-ablation-self-verify-shell](docs/experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md), `e5684fb8`, runtime `target/ablation-runtime-20261126/rof` SHA-256 `364b166f47fcd6072cc3fcba47f8c680988e5199c8eec444196cf430e8089eda`) completed `14/15` trials on the authorized Pi key (`¥150.98 → ¥143.05 CNY`, **`¥7.93 CNY`** spent; cumulative campaign live spend `~$6.26 USD` vs `<$10`) before stopping cleanly on 2 consecutive container-death `InfraFailure`s in `payments-pipeline-fix`:
 
-- `payments-pipeline-fix` (2.0 h): `exit=0` (Done), **`1.0` (`3/3` subtests)**, 179 turns (`178/179` att=1, 1 turn-12 `provider-usage-unknown` drop recovered in 60.4 s), `99.0%` cache hit, `$0.4812` `TurnEnd` peak (`cost_usd=null` in Harbor) / **`$0.25` live**, `3,488.4 s` WAL wall (112 s shy of ROF's hardcoded `3,600 s` cap).
-- `cargo-flight-dispatch` (2.5 h): `exit=0` (Done), `0.0` (`32/40` subtests), 48 turns, `96.4%` cache hit, `$0.0797` peak / **`$0.03` live**.
-- `interleaved-vigenere` (2.0 h): `exit=3` (`spend` at `$0.60`), `0.0` (`5/6` subtests), 138 turns, `98.3%` cache hit, `$0.6043` peak / **`$0.28` live**.
-- `freight-dispatch-shift` (4.0 h): `exit=0` (Done, `/workspace/dispatch` 82,474 B SHA-256 `b34dc1fb919a5025`), 133 turns, `98.7%` cache hit, `$0.2797` peak / **`$0.16` live** — **`InfraFailure`** (`VerifierTimeoutError` at `300 s` in `_separate_verifier_env` `docker compose up`). Separate zero-LLM replay with `verifier.override_timeout_sec=900`: `reward=0.0` (`6/9` subtests, `161/240` pts; dev-only after post-hoc `task.toml` metadata inspection).
-- `foodstuff-beta-activity` (1.5 h): not run (`$0.14` balance below `$0.25` guard + stop on `InfraFailure`).
+- **Tasks 1–4 paired (`12/12` clean, `0` infra errors):**
+  - `control`: `0/4` solves, **`82/111` (73.9%)** subtests (`cargo` `32/40`, `foodstuff` `10/13`, `bun` `26/37`, `heat-pump` `14/21`), `159` turns, `95.4%` pooled cache hit, **`¥1.35 CNY`** (`bun-control` hit turn-34 `provider-usage-unknown`, `cost_usd=null` / `$0.009517212` `TurnEnd` peak).
+  - `shell` (`--shell on --exec-policy any`): `0/4` solves, **`82/111` (73.9%)** subtests (`+0` on every task), `220` turns (`1.38×`), `96.7%` pooled cache, `118` `shell` calls (plus `3` `exec` shell-reject rollbacks), **`¥2.34 CNY`** (`1.73×`).
+  - `self_verify` (`--self-verify on`): `0/4` solves, **`91/111` (82.0%, `+9` subtests)**: `bun-sourcemap-leak` `26→33/37`, `heat-pump-warranty` `14→16/21`, `0` regressions, `248` turns (`1.56×`), `4/4` `sv_holds=1`, `96.9%` pooled cache, **`¥2.34 CNY`** (`1.73×`).
+- **`payments-pipeline-fix` (`[13/15]` `self_verify` `¥1.17`, `[14/15]` `shell` `¥0.73`):** both killed PID-1 `supervisord` (`supervisorctl shutdown` at `seq=430`; `kill -TERM 9` at `seq=253`), exiting `entrypoint.sh`'s `wait "$supervisord_pid"` mid-`docker exec` (`result.stdout=None` crashed `tools/harbor_rof.py:271` with `TypeError`). Fixed post-ablation in `tools/harbor_rof.py` (`stdout = result.stdout or ""` + unit test in `tools/test_harbor_rof.py`). `[15/15]` `control` was skipped by the consecutive-infra guard.
 
-1. **Key and balance (live 2026-11-26):** `.env.deepseek` (repo key): **`$0.14 USD`** (`$5.16` live campaign total vs `<$10`). Pi key (`~/.pi/agent/auth.json`, `deepseek.key`): **¥157.46 CNY** (untouched; do not spend without owner authorization). `~/.config/jcode/deepseek.env` is a dead key; do not use it.
+1. **Key and balance (live 2026-11-26):** Pi key (`~/.pi/agent/auth.json`, `deepseek.key`): **`¥143.05 CNY` remaining** (`¥7.93 CNY` spent in ablation). `.env.deepseek` (repo key): **`$0.14 USD`** (`$5.16` prior live USD). Cumulative campaign total `~$6.26 USD`. `~/.config/jcode/deepseek.env` is dead; do not use it.
 2. **DeepSeek off-peak schedule (verified `api-docs.deepseek.com`, 2026-11-25):** Peak Mon–Fri `01:00–04:00 UTC` (09:00–12:00 UTC+8) and `06:00–10:00 UTC` (14:00–18:00 UTC+8); **50% off all other hours**.
-3. **Read-only audit conclusions (`gemini-4-hydrogen` WAL forensics + `opencode/hy4-flash-free` `goose/` diff):**
-   - `47e9811` has exact WAL/`events.jsonl` parity (no SSE/runtime corruption). Voluntary-`Done` misses trace to skipped/shallow programmatic self-verification against public specs, plus 40 WAL rollback notices (including spurious notices on read-only non-zero `exec` like `bun-sourcemap-leak` `seq=227–228`), 8 shell rejections, and 24 tool truncations.
-   - **Do NOT wire/test `--review on` as-is:** `CappedProvider` caps review at 2 calls (`main.rs:524-528`) while prompting `view`/`search` (3rd call errors), cuts patches at 12K chars (`main.rs:237`), rejects fenced JSON (`main.rs:222-235`), and starts repair cold (`LoopState::new()`), throwing away 98%+ prefix cache.
+3. **Prior floor & audit conclusions (still active, all defaults unchanged):**
+   - Off-peak floor pass ([2026-11-25-tb41-floor-and-trace-audit](docs/experiments/2026-11-25-tb41-floor-and-trace-audit.md)) still holds the `1/3` graded floor (`payments-pipeline-fix` **1.0** `3/3` at `$0.25` live / `3,488.4 s` WAL).
+   - **Do NOT wire/test `--review on` as-is:** `CappedProvider` caps review at 2 calls while prompting `view`/`search`, cuts patches at 12K chars, rejects fenced JSON, and starts repair cold, discarding 98%+ prefix cache.
+   - **Drop `--shell on` alone:** `0` subtest improvement across 4 tasks at `1.73×` cost (`¥2.34` vs `¥1.35`).
 4. **Next actions (defaults unchanged):**
-   - **(a) Zero-spend (`crates/rof` + `crates/agent-budget` + `tools/harbor_rof.py`):** add `--budget-wallclock-secs` (~15 LOC) so `3,488 s+` runs aren't clipped at `3,600 s` against TB4.1's `28,800 s` allowance.
-   - **(b) Paid ablations after top-up or Pi-key authorization (on the 5-task dev slice, then 4 untouched holdouts):** test `--shell on` alone first, then `--exec-output head-tail` + `--rollback-scope errors` + `--workflow minimal`, then an **in-context** self-verification turn preserving the 98% prefix cache. (Standing directive in `research/DECISIONS.md` excludes `deepseek-v4-pro`.)
-5. **Raw data, split manifest & frozen runtime:** `target/tb41-slice-preflight-20261125/` (`slice-manifest.json`: 5 dev, 4 untouched holdouts `pretrain-shard-corruption`, `kv-live-surgery`, `coq-block-bound`, `vf2-speedup-networkx`, 1 excluded `vllm-deepseek-streaming`); `target/tb41-floor-20261125/` (`run_floor.py`, `ledger.jsonl`, `replay_freight_agent.py`, `jobs/`); runtime `target/stream-calib-runtime-20261125/rof` (`47e9811`, SHA-256 `5d67f0cb9e244ecbbaf04e1ef4117e236964c152e49d0d33cd060db3f12e24a3`).
+   - **(a) Zero-spend WAL audit first:** inspect frozen Tasks 1–4 ablation WALs under `target/tb41-ablation-20261126/jobs/` (`cargo-flight-dispatch` `32/40` plateau across all 3 arms, `foodstuff-beta-activity` `10/13` plateau, `bun-sourcemap-leak` `self_verify` remaining `4/37` misses) before spending more CNY.
+   - **(b) Next paid ablation only if warranted by audit (off-peak, 4 clean dev tasks + holdouts only after clearing dev bar):** test `--self-verify on` combined with diagnostic/rollback friction fixes (`--exec-output head-tail` + `--rollback-scope errors` + `--workflow minimal`), keeping `holdouts` untouched (`pretrain-shard-corruption`, `kv-live-surgery`, `coq-block-bound`, `vf2-speedup-networkx`). (Standing directive in `research/DECISIONS.md` excludes `deepseek-v4-pro`.)
+5. **Raw data, split manifest & frozen runtimes:** `target/tb41-ablation-20261126/` (`run_ablation.py`, `ledger.jsonl`, `ablation.log`, `jobs/`); runtime `target/ablation-runtime-20261126/rof` (`e5684fb`, SHA-256 `364b166f47fcd6072cc3fcba47f8c680988e5199c8eec444196cf430e8089eda`); split `target/tb41-slice-preflight-20261125/slice-manifest.json`; floor data `target/tb41-floor-20261125/` + `target/stream-calib-runtime-20261125/rof`.
 
-Disk: Docker/containerd storage is bind-mounted from `/mnt/models` (17 GB free after preflights/floor) via `/etc/fstab` with a systemd `RequiresMountsFor` drop-in; `/` has ~5.6 GB free (`target/debug` cleaned). Build with `CARGO_INCREMENTAL=0`.
+Disk: Docker/containerd storage is bind-mounted from `/mnt/models` (~17 GB free) via `/etc/fstab` with a systemd `RequiresMountsFor` drop-in; `/` has ~4.5 GB free (`target/debug` cleaned). Build with `CARGO_INCREMENTAL=0`.
 
 ## Done 2026-11-25
 

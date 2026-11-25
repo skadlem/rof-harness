@@ -37,7 +37,16 @@ oracle preflight (storage/build failures) and no paid baseline on either slice.
 > and established a **non-zero solve floor** off-peak (`$0.73` live, **98.6% cache**): **1/3** graded
 > binary solves (`payments-pipeline-fix` **1.0** `3/3` at `$0.25` live, `3,488 s` WAL) + **1 `InfraFailure`**
 > (`freight-dispatch-shift` 300 s `_separate_verifier_env` timeout; separate zero-LLM artifact replay `6/9`
-> `reward=0.0`). All defaults unchanged; `.env.deepseek` live balance is **`$0.14 USD`** (Pi key `¥157.46 CNY` untouched).
+> `reward=0.0`).
+>
+> Next, `e5684fb` wired opt-in `--budget-wallclock-secs` and `--self-verify on|off`, and the off-peak
+> [3-arm dev ablation](experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md) (`14/15` trials on the
+> authorized Pi key, `¥7.93 CNY` spent, **`¥143.05 CNY`** left; `.env.deepseek` `$0.14 USD`, cumulative
+> campaign `~$6.26 USD`) cleanly completed `12/12` trials on Tasks 1–4 (`0/4` solves): `--shell on` gave
+> `0` subtest gain (`82/111` vs `82/111`, `1.73×` CNY) while `--self-verify on` gave **`+9` subtests**
+> (`91/111`, `4/4` holds, `96.9%` cache); `payments-pipeline-fix` aborted on `2` PID-1 `supervisord`
+> container-kills (`harbor_rof.py` `stdout=None` guard landed post-ablation). Defaults stay unchanged;
+> holdouts untouched. Next: zero-spend WAL audit of Tasks 1–4 ceilings before further spend.
 
 - **Baseline:** 5/18 on the faithful Slice A slice (`crates/eval/slices/tb-slice-a.json`, frozen
   recipe 300k/60/120); published frontier expectation on the same tasks 12.08/18, gap not
