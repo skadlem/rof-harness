@@ -1,45 +1,37 @@
 # Session handoff · 2026-11-25
 
-## Pick up here: harness bottlenecks cleared (97.1% cache, $0.71/4 tasks); test `--review on` or non-zero-floor slice
+## Pick up here: non-zero TB4.1 floor established (`1/3` graded, `payments-pipeline-fix` 1.0); `.env.deepseek` at `$0.14`
 
-The 4-task [TB4.1 off-peak streaming pass](docs/experiments/2026-11-25-tb41-offpeak-streaming.md)
-(`47e9811`, `append_1000` + `stream=True` + uncapped tokens + omitted `max_tokens`) completed
-4/4 cleanly with **0 timeouts**, **0 `usage_unknown`**, **0 infra errors**, **95.5%–98.0% cache
-hit**, and **`$0.71` live USD total** (`$1.58 → $0.87`, exact 50% off-peak match vs `$1.4171`
-peak):
+The frozen 5-dev / 4-holdout TB4.1 CPU split is ready and the off-peak floor pass
+([2026-11-25-tb41-floor-and-trace-audit](docs/experiments/2026-11-25-tb41-floor-and-trace-audit.md),
+`47e9811`, `append_1000` + `stream=True` + uncapped tokens + `budget_usd=0.60` + omitted
+`max_tokens`) established a **non-zero control solve floor** (`$0.87 → $0.14` live USD,
+**`$0.73` live spent** across 4 runs, **98.6% pooled cache hit**, 0 timeouts):
 
-- `heat-pump-warranty` (4.0 h): `exit=0` (Done), **15/21** tests (`0.0`), 90 turns (`90/90` att=1), `97.3%` cache hit, `$0.06` live.
-- `music-harmony` (1.0 h): `exit=0` (Done), **10/13** tests (`0.0`), 91 turns (`91/91` att=1), `98.0%` cache hit, `$0.19` live.
-- `bun-sourcemap-leak` (1.5 h): `exit=0` (Done), **29/37** tests (`0.0`), 58 turns (`58/58` att=1), `97.1%` cache hit, `$0.08` live.
-- `photonic-waveguide-routing` (0.75 h): `exit=3` (`wallclock` 3,600 s), **12/14** tests (`0.0`), 44 turns (`42/44` att=1), `95.5%` cache hit, `$0.38` live (`7.85 µm` vs `8.00 µm` sep).
+- `payments-pipeline-fix` (2.0 h): `exit=0` (Done), **`1.0` (`3/3` subtests)**, 179 turns (`178/179` att=1, 1 turn-12 `provider-usage-unknown` drop recovered in 60.4 s), `99.0%` cache hit, `$0.4812` `TurnEnd` peak (`cost_usd=null` in Harbor) / **`$0.25` live**, `3,488.4 s` WAL wall (112 s shy of ROF's hardcoded `3,600 s` cap).
+- `cargo-flight-dispatch` (2.5 h): `exit=0` (Done), `0.0` (`32/40` subtests), 48 turns, `96.4%` cache hit, `$0.0797` peak / **`$0.03` live**.
+- `interleaved-vigenere` (2.0 h): `exit=3` (`spend` at `$0.60`), `0.0` (`5/6` subtests), 138 turns, `98.3%` cache hit, `$0.6043` peak / **`$0.28` live**.
+- `freight-dispatch-shift` (4.0 h): `exit=0` (Done, `/workspace/dispatch` 82,474 B SHA-256 `b34dc1fb919a5025`), 133 turns, `98.7%` cache hit, `$0.2797` peak / **`$0.16` live** — **`InfraFailure`** (`VerifierTimeoutError` at `300 s` in `_separate_verifier_env` `docker compose up`). Separate zero-LLM replay with `verifier.override_timeout_sec=900`: `reward=0.0` (`6/9` subtests, `161/240` pts; dev-only after post-hoc `task.toml` metadata inspection).
+- `foodstuff-beta-activity` (1.5 h): not run (`$0.14` balance below `$0.25` guard + stop on `InfraFailure`).
 
-1. **Key and balance (live 2026-11-25):** `.env.deepseek` (repo key): **`$0.87 USD`** (moved
-   `$1.58 → $0.87` across all 4 off-peak streaming trials). Pi key (`~/.pi/agent/auth.json`,
-   `deepseek.key`): **¥157.46 CNY**. `~/.config/jcode/deepseek.env` is a dead key; do not use it.
-2. **DeepSeek off-peak schedule (verified `api-docs.deepseek.com`, 2026-11-25):** Peak Mon–Fri
-   `01:00–04:00 UTC` (09:00–12:00 UTC+8) and `06:00–10:00 UTC` (14:00–18:00 UTC+8); **50% off all
-   other hours** (including 18:00–09:00 UTC+8 and weekends).
-3. **Next decision (choose one before spending remaining `$0.87`):**
-   - **(a) Wire & test `--review on` in Harbor (~3 lines in `tools/harbor_rof.py`):** on the 3
-     voluntary-`Done` near-miss tasks (`heat-pump-warranty` `$0.06`, `music-harmony` `$0.19`,
-     `bun-sourcemap-leak` `$0.08`), test whether fresh-context defect review + 1 repair turn
-     converts 71%–78% subtest passes into 1.0 binary solves (~`$0.35–$0.50` live off-peak).
-   - **(b) Establish a non-zero solve floor** on the two already-preflighted oracle-1.0 tasks
-     (`freight-dispatch-shift`, `cargo-flight-dispatch` in
-     `~/.local/share/rof-tb/datasets/tb41-next-slice-20261111-full/tasks/`) or run 1–2
-     `deepseek-v4-pro` trials to separate flash-model ceiling from harness headroom.
-4. **Raw data & frozen runtime:** `target/tb41-offpeak-20261125/` (`run_offpeak.py`,
-   `ledger.jsonl`, `offpeak.log`, `jobs/`); runtime `target/stream-calib-runtime-20261125/rof`
-   (`47e9811`, SHA-256 `5d67f0cb9e244ecbbaf04e1ef4117e236964c152e49d0d33cd060db3f12e24a3`).
+1. **Key and balance (live 2026-11-26):** `.env.deepseek` (repo key): **`$0.14 USD`** (`$5.16` live campaign total vs `<$10`). Pi key (`~/.pi/agent/auth.json`, `deepseek.key`): **¥157.46 CNY** (untouched; do not spend without owner authorization). `~/.config/jcode/deepseek.env` is a dead key; do not use it.
+2. **DeepSeek off-peak schedule (verified `api-docs.deepseek.com`, 2026-11-25):** Peak Mon–Fri `01:00–04:00 UTC` (09:00–12:00 UTC+8) and `06:00–10:00 UTC` (14:00–18:00 UTC+8); **50% off all other hours**.
+3. **Read-only audit conclusions (`gemini-4-hydrogen` WAL forensics + `opencode/hy4-flash-free` `goose/` diff):**
+   - `47e9811` has exact WAL/`events.jsonl` parity (no SSE/runtime corruption). Voluntary-`Done` misses trace to skipped/shallow programmatic self-verification against public specs, plus 40 WAL rollback notices (including spurious notices on read-only non-zero `exec` like `bun-sourcemap-leak` `seq=227–228`), 8 shell rejections, and 24 tool truncations.
+   - **Do NOT wire/test `--review on` as-is:** `CappedProvider` caps review at 2 calls (`main.rs:524-528`) while prompting `view`/`search` (3rd call errors), cuts patches at 12K chars (`main.rs:237`), rejects fenced JSON (`main.rs:222-235`), and starts repair cold (`LoopState::new()`), throwing away 98%+ prefix cache.
+4. **Next actions (defaults unchanged):**
+   - **(a) Zero-spend (`crates/rof` + `crates/agent-budget` + `tools/harbor_rof.py`):** add `--budget-wallclock-secs` (~15 LOC) so `3,488 s+` runs aren't clipped at `3,600 s` against TB4.1's `28,800 s` allowance.
+   - **(b) Paid ablations after top-up or Pi-key authorization (on the 5-task dev slice, then 4 untouched holdouts):** test `--shell on` alone first, then `--exec-output head-tail` + `--rollback-scope errors` + `--workflow minimal`, then an **in-context** self-verification turn preserving the 98% prefix cache. (Standing directive in `research/DECISIONS.md` excludes `deepseek-v4-pro`.)
+5. **Raw data, split manifest & frozen runtime:** `target/tb41-slice-preflight-20261125/` (`slice-manifest.json`: 5 dev, 4 untouched holdouts `pretrain-shard-corruption`, `kv-live-surgery`, `coq-block-bound`, `vf2-speedup-networkx`, 1 excluded `vllm-deepseek-streaming`); `target/tb41-floor-20261125/` (`run_floor.py`, `ledger.jsonl`, `replay_freight_agent.py`, `jobs/`); runtime `target/stream-calib-runtime-20261125/rof` (`47e9811`, SHA-256 `5d67f0cb9e244ecbbaf04e1ef4117e236964c152e49d0d33cd060db3f12e24a3`).
 
-Disk: Docker/containerd storage is bind-mounted from `/mnt/models` (31 GB free) via
-`/etc/fstab` with a systemd `RequiresMountsFor` drop-in; `/` has ~5.7 GB free (`target/debug`
-cleaned). Build with `CARGO_INCREMENTAL=0`.
+Disk: Docker/containerd storage is bind-mounted from `/mnt/models` (17 GB free after preflights/floor) via `/etc/fstab` with a systemd `RequiresMountsFor` drop-in; `/` has ~5.6 GB free (`target/debug` cleaned). Build with `CARGO_INCREMENTAL=0`.
 
 ## Done 2026-11-25
 
+- **TB4.1 floor calibration, preflights & trace/`goose/` audits (`2026-11-25-tb41-floor-and-trace-audit`):** 5/6 free oracle preflights passed (`reward=1.0`); froze 5-dev / 4-holdout TB4.1 CPU split; completed `gemini-4-hydrogen` WAL audit + `opencode/hy4-flash-free` `goose/` diff (exposing `--review on` 2-call/12K-cut/cold-repair flaws); ran 4 dev floor trials (`$0.73` live, `.env.deepseek` `$0.87 → $0.14`, **98.6% cache**, `1/3` graded solves + `1` `InfraFailure` on `freight-dispatch-shift`, separate replay `6/9` `reward=0.0`). Defaults unchanged.
+
 - **Off-peak streaming + append-only pass (`bdef143`):** 4/4 TB4.1 CPU tasks completed cleanly
-  with `0` timeouts, `0` `usage_unknown`, `0` rollbacks, `95.5%–98.0%` prefix cache hit,
+  with `0` timeouts, `0` `usage_unknown`, `20` WAL rollback notices (0 destroyed writes), `95.5%–98.0%` prefix cache hit,
   `66/85` subtests passing (3/4 declared Done voluntarily at `$0.06–$0.19` live/run), `$0.71`
   live / `$1.4171` peak (`0/4` binary solves; defaults unchanged)
   ([2026-11-25-tb41-offpeak-streaming](docs/experiments/2026-11-25-tb41-offpeak-streaming.md)).
@@ -130,6 +122,10 @@ every task at 9 concurrent but worked cleanly at 1 concurrent. Gemini Hydrogen a
 
 ## Evidence pointers
 
+- [TB4.1 floor & trace/`goose/` audits](docs/experiments/2026-11-25-tb41-floor-and-trace-audit.md)
+  (5/6 free oracles, 5-dev/4-holdout split, WAL/`goose/` audits, off-peak floor `1/3` graded solves:
+  `payments-pipeline-fix` 1.0 `3/3` `$0.25` live + `1` `InfraFailure` on `freight-dispatch-shift`
+  with separate `6/9` replay; **98.6% cache**, `$0.73` live USD, `.env.deepseek` `$0.14` left).
 - [TB4.1 off-peak streaming pass](docs/experiments/2026-11-25-tb41-offpeak-streaming.md) (4
   Harbor runs: `append_1000` + `stream=True` + uncapped tokens; 0/4 binary solves, 66/85 subtests
   passing, 3/4 voluntary `Done`, 95.5%–98.0% cache hit, 0 timeouts, `$0.71` live / `$1.4171` peak).

@@ -6,17 +6,22 @@ Ordered and spend-gated plan of open work. Decision records and measurements liv
 
 ## Open work (ordered)
 
-1. **TB4.1 CPU option screen (0/48 at 300k), uncapped calibration (0/2), & off-peak streaming pass (0/4 binary, 66/85 subtests, 2026-11-25):**
+1. **TB4.1 CPU option screen (0/48 at 300k), uncapped calibration (0/2), off-peak streaming pass (0/4, 66/85 subtests), & floor calibration + audits (1/3 graded solves, 5/6 free oracles, 2026-11-25):**
    [2026-11-25-tb41-option-screen](experiments/2026-11-25-tb41-option-screen.md),
-   [2026-11-25-tb41-uncapped-calib](experiments/2026-11-25-tb41-uncapped-calib.md), and
-   [2026-11-25-tb41-offpeak-streaming](experiments/2026-11-25-tb41-offpeak-streaming.md).
+   [2026-11-25-tb41-uncapped-calib](experiments/2026-11-25-tb41-uncapped-calib.md),
+   [2026-11-25-tb41-offpeak-streaming](experiments/2026-11-25-tb41-offpeak-streaming.md), and
+   [2026-11-25-tb41-floor-and-trace-audit](experiments/2026-11-25-tb41-floor-and-trace-audit.md).
    Plumbing landed in `bd482ba` + `47e9811` (uncapped tokens, USD spend cap, omitted `max_tokens`,
    384K ceiling, SSE per-chunk idle timeout, `usage_unknown` propagation, Harbor `stream`).
-   The 4-task off-peak streaming pass (`$0.71` live / `$1.42` peak, `.env.deepseek` balance
-   `$0.87 USD`) verified 95.5%–98.0% cache hit, 0 timeouts, 0 `usage_unknown`, and 3/4 voluntary
-   completions (`15/21`, `10/13`, `29/37`, `12/14` subtests). Defaults unchanged. Next decision:
-   wire/test `--review on` on the 3 near-miss completed tasks or establish a non-zero solve floor
-   on `freight-dispatch-shift`/`cargo-flight-dispatch` (or `deepseek-v4-pro` sanity check).
+   The follow-up off-peak floor pass on the frozen 5-dev / 4-holdout TB4.1 CPU slice (`$0.73` live,
+   `.env.deepseek` `$0.14 USD` remaining, Pi key `¥157.46 CNY` untouched) achieved **98.6% cache hit**
+   and **1/3 graded solves** (`payments-pipeline-fix` **1.0** `3/3`, `cargo-flight-dispatch` 32/40,
+   `interleaved-vigenere` 5/6) plus `1` `InfraFailure` (`freight-dispatch-shift` 300 s verifier
+   compose timeout; separate replay `6/9`). Read-only WAL & `goose/` audits showed `--review on` is
+   structurally broken as-is (2-call cap, 12K patch cut, cold repair). Defaults unchanged. Next:
+   expose `--budget-wallclock-secs` (zero-spend), then after top-up/key authorization run paired
+   single-knob ablations (`--shell on`, `--exec-output head-tail` + `--rollback-scope errors` +
+   `--workflow minimal`, and an in-context self-verification turn) on the 5-dev / 4-holdout split.
 2. **Phased capability sequence (2026-11-11):**
    [capability-phases](superpowers/plans/2026-11-11-capability-phases.md). Phases 0–4 landed
    locally and opt-in ([phase-0-2](phase-0-2-implementation.md),

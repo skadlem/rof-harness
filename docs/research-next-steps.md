@@ -31,7 +31,13 @@ oracle preflight (storage/build failures) and no paid baseline on either slice.
 > cleanly with `0` timeouts, `0` `usage_unknown`, **95.5%–98.0% cache hit**, and **66/85 subtests
 > passing** (3/4 declared Done voluntarily at `$0.06–$0.19` live/run; `0/4` binary solves —
 > remaining gaps are semantic/edge-case misses, not budget starvation).
-> All defaults unchanged; `.env.deepseek` live balance is **`$0.87 USD`** (Pi key `¥157.46 CNY`).
+> Follow-up [floor calibration & trace/`goose/` audits](experiments/2026-11-25-tb41-floor-and-trace-audit.md)
+> cleared 5/6 free TB4.1 CPU oracles (`slice-manifest.json`: 5 dev / 4 untouched holdouts / 1 excluded),
+> diagnosed `--review on` structural flaws (2-call cap, 12K patch cut, unfenced JSON parser, cold repair),
+> and established a **non-zero solve floor** off-peak (`$0.73` live, **98.6% cache**): **1/3** graded
+> binary solves (`payments-pipeline-fix` **1.0** `3/3` at `$0.25` live, `3,488 s` WAL) + **1 `InfraFailure`**
+> (`freight-dispatch-shift` 300 s `_separate_verifier_env` timeout; separate zero-LLM artifact replay `6/9`
+> `reward=0.0`). All defaults unchanged; `.env.deepseek` live balance is **`$0.14 USD`** (Pi key `¥157.46 CNY` untouched).
 
 - **Baseline:** 5/18 on the faithful Slice A slice (`crates/eval/slices/tb-slice-a.json`, frozen
   recipe 300k/60/120); published frontier expectation on the same tasks 12.08/18, gap not

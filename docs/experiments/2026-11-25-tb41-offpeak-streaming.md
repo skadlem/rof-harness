@@ -24,7 +24,7 @@ Runner and raw data: `target/tb41-offpeak-20261125/` (`run_offpeak.py`, `ledger.
 1. **All prior harness bottlenecks are eliminated:**
    - **Streaming fix verified:** `0` client timeouts, `0` `usage_unknown` rows, `281/283` turns succeeded on `attempt=1` (only 2 clean `64K→128K` truncation escalations on `photonic-waveguide-routing`, which advanced from 25 turns to 44 turns without any 29-min stall), and live USD (`$0.71`) matched `0.5 × $1.4171` (`$0.7086`) to the cent.
    - **Append-only prefix caching scales cheaply to 90+ turns:** `95.5%–98.0%` cache hit across **29.6M gross input tokens**; full 58–91 turn runs cost only **`$0.06–$0.19` live USD** off-peak (vs `$0.04` for truncated 29-turn 300k runs under `5/2` retention).
-   - **Zero rollback notices** across all 283 turns (`rollbacks = 0` on all 4 tasks).
+   - **20 WAL batch-rollback `Attempt` notices** across the 4 runs (`bun-sourcemap-leak`: 3, `heat-pump-warranty`: 5, `music-harmony`: 8, `photonic-waveguide-routing`: 4; `0` destroyed writes/edits; `0` emitted in `events.jsonl`, which previously caused `rollbacks = 0` to be misreported). WALs also show 6 `exec has no shell` rejections, 22 outputs ≥7.9k/truncated (14 `view`, 8 `exec`), and 81 `write` vs 14 `edit` calls.
 2. **Remaining failures on the 3 completed tasks are semantic/self-verification misses, not budget starvation:**
    - `heat-pump-warranty` (15/21): missed 4 `request_missing_evidence` decisions, 1 basis code, 1 extra evidence ref.
    - `music-harmony` (10/13): decoded the raw vector PDF with a custom parser and got key/chords right; failed 3 SATB voice-leading checks (`voice-overlap`, `hidden-fifths-octaves`, `leading-tone`).
@@ -36,4 +36,4 @@ Runner and raw data: `target/tb41-offpeak-20261125/` (`run_offpeak.py`, `ledger.
 - **Defaults remain unchanged** (0/4 binary solves provides no promotion basis under the ≤1.3× guardrail).
 - **Next highest-signal experiments** (with `$0.87 USD` live remaining on `.env.deepseek` off-peak, plus Pi key `¥157.46 CNY`):
   1. **Wire and test `--review on`** (fresh-context read-only defect review + 1 repair turn — already built in `rof`, ~3 lines to wire into `tools/harbor_rof.py`) on the 3 voluntary-`Done` near-miss tasks (`heat-pump-warranty`, `music-harmony`, `bun-sourcemap-leak`; est. `~$0.35–$0.50` live off-peak) to test whether an independent check catches the 3–8 missed edge cases.
-  2. **Or calibrate a non-zero solve floor** on the two already-preflighted oracle-1.0 TB4.1 tasks (`freight-dispatch-shift`, `cargo-flight-dispatch`) or a single `deepseek-v4-pro` sanity check to separate flash-model ceiling from harness headroom.
+  2. **Or calibrate a non-zero solve floor** on the two already-preflighted oracle-1.0 TB4.1 tasks (`freight-dispatch-shift`, `cargo-flight-dispatch`) (standing directive in `research/DECISIONS.md` excludes `deepseek-v4-pro`).
