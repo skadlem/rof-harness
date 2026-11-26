@@ -41,12 +41,21 @@ oracle preflight (storage/build failures) and no paid baseline on either slice.
 >
 > Next, `e5684fb` wired opt-in `--budget-wallclock-secs` and `--self-verify on|off`, and the off-peak
 > [3-arm dev ablation](experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md) (`14/15` trials on the
-> authorized Pi key, `¥7.93 CNY` spent, **`¥143.05 CNY`** left; `.env.deepseek` `$0.14 USD`, cumulative
-> campaign `~$6.26 USD`) cleanly completed `12/12` trials on Tasks 1–4 (`0/4` solves): `--shell on` gave
-> `0` subtest gain (`82/111` vs `82/111`, `1.73×` CNY) while `--self-verify on` gave **`+9` subtests**
-> (`91/111`, `4/4` holds, `96.9%` cache); `payments-pipeline-fix` aborted on `2` PID-1 `supervisord`
-> container-kills (`harbor_rof.py` `stdout=None` guard landed post-ablation). Defaults stay unchanged;
-> holdouts untouched. Next: zero-spend WAL audit of Tasks 1–4 ceilings before further spend.
+> authorized Pi key, `¥7.93 CNY` spent, **`¥143.01 CNY`** live remaining; `.env.deepseek` `$0.14 USD`,
+> cumulative campaign `~$6.26 USD`) cleanly completed `12/12` trials on Tasks 1–4 (`0/4` solves):
+> `--shell on` gave `0` subtest gain (`82/111` vs `82/111`, `1.73×` CNY) while `--self-verify on` gave
+> **`+9` subtests** (`91/111`, `4/4` holds, `96.9%` cache); `payments-pipeline-fix` aborted on `2` PID-1
+> `supervisord` container-kills (`harbor_rof.py` `stdout=None` guard landed in `bd57f48`).
+>
+> Follow-up [zero-spend ablation WAL audit](experiments/2026-11-26-tb41-ablation-wal-audit.md) (`100%` WAL
+> parity on `12/12` Tasks 1–4 trials) proved `--exec-output head-tail`, `--rollback-scope errors`, and
+> `--workflow minimal` are **non-causal** on Tasks 1–4 (`0/74` legitimate edits reverted, `57/74` rollbacks
+> = read-only non-zero `exec`; `0/61` truncations hid compile/test error tails). `--self-verify`'s `+9`
+> came from `bun` post-hold edits (`+7`, `seq=330, 333`) and `heat-pump` pre-hold variance (`+2`, `92 s`
+> before `sv_seq=201`), while `cargo` (`8,629.6 > 8,600 lbs` MTOW) and `foodstuff` (`10.00`/`10.01` vs
+> `51.71`) never edited deliverables post-hold. Defaults stay unchanged; holdouts untouched. Next:
+> zero-spend read-only `ROLLBACK_NOTICE` + `/output`/`/workspace` tool-root hygiene fixes before deciding
+> the next capability eval on remaining `¥143.01 CNY`.
 
 - **Baseline:** 5/18 on the faithful Slice A slice (`crates/eval/slices/tb-slice-a.json`, frozen
   recipe 300k/60/120); published frontier expectation on the same tasks 12.08/18, gap not
