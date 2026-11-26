@@ -25,26 +25,28 @@ Phase 1 + Phase 1b (peak-window zero-spend engineering, disk cleanup, and policy
 
 ### Start here in Phase 2 (off-peak window `≥18:00 UTC+8`, 50% off)
 
-1. **Check `target/tb41-slice-preflight-20261126/` oracle preflight results:**
-   - As of `16:09 UTC+8` (`task-142` running, `4/6` done): `layout-config-recreation` failed (`EnvironmentStartTimeoutError`, `909.96s`), **`layout-config-recreation2` passed (`reward=1.0`, `9/9`, `1427.43s`)**, `protein-autointerp-disulfide` scored `0/2` (`reward=0.0`, `743.52s`), `vpp-loss-divergence` failed (`EnvironmentStartTimeoutError`, `1208.59s`), and `freecad-platform-drawing` (running) + `intrastat-meldung` remain (`1.5 GiB` `/` and `5.0 GiB` `/mnt/models` disk guards). Note: `target/tb41-phase2-20261126/run_phase2.py` dynamically picks up all `passed=True, reward=1.0` rows from `preflight-results.jsonl`.
+1. **`target/tb41-slice-preflight-20261126/` oracle preflight completed (`3/6` passed):**
+   - **Passing (`3` added to Phase 2 dev slice, `9` dev tasks total):** **`layout-config-recreation2`** (`1.0`, `9/9`, `1427.43s`), **`freecad-platform-drawing`** (`1.0`, `3/3`, `2288.53s`), **`intrastat-meldung`** (`1.0`, `47/47`, `740.89s`) — recorded in `expanded-dev-candidates.json` and `preflight-results.jsonl`.
+   - **Excluded (`3`):** `layout-config-recreation` (`EnvironmentStartTimeoutError`, `909.96s`), `protein-autointerp-disulfide` (`0.0`, `0/2`, `743.52s`), `vpp-loss-divergence` (`EnvironmentStartTimeoutError`, `1208.59s`).
+   - `target/tb41-phase2-20261126/run_phase2.py` dynamically resolved all **9** passing dev tasks (`--phase all --dry-run` = 18 trials).
 2. **Run clean post-fix control baseline (`~¥4–8 CNY` off-peak):**
    - Committed at `ae7516a` with clean frozen bundle `target/phase1-runtime-20261126/rof` (`runtime-bundle-97f88014c62dc1f2`, SHA-256 `97f88014c62dc1f24d91ce8c5e0484b434b4a2a3b08ea35bdb026dea3f0413ee`).
    - Prepared & dry-run verified runner: `target/tb41-phase2-20261126/run_phase2.py` (`PYTHONPATH=~/.local/share/rof-tb/work/campaign/harbor-rootlogfix:/home/madiyar/prod/rof-harness ~/.local/share/uv/tools/harbor/bin/python target/tb41-phase2-20261126/run_phase2.py --phase control`, then `--phase all` for paired `--review on` and `--phase resample` for `control_r2`).
-   - Uses updated `RofAgent` defaults (`workdir="auto"`, `allow_paths=["/workspace", "/output", "/data"]`, `inherit_env=True`, `budget_tokens=0`, `budget_steps=400`, `budget_actions=800`, `budget_usd=2.0`, `budget_wallclock_secs=7200`, `max_tokens=0`, `observation_keep=1000`, `thinking_keep=1000`, `workflow="minimal"`, `exec_output="head-tail"`, `rollback_scope="errors"`, `exec_timeout_secs=600`, `same_action_cycles=10`, `stream=True`) across the expanded dev slice.
+   - Uses updated `RofAgent` defaults (`workdir="auto"`, `allow_paths=["/workspace", "/output", "/data"]`, `inherit_env=True`, `budget_tokens=0`, `budget_steps=400`, `budget_actions=800`, `budget_usd=2.0`, `budget_wallclock_secs=7200`, `max_tokens=0`, `observation_keep=1000`, `thinking_keep=1000`, `workflow="minimal"`, `exec_output="head-tail"`, `rollback_scope="errors"`, `exec_timeout_secs=600`, `same_action_cycles=10`, `stream=True`) across the 9-task dev slice.
 3. **Run paired single-knob `--review on` ablation (`~¥8–14 CNY` off-peak):**
    - Compare Control vs `review=True` (`--phase all` interleaves them) + token-matched resampled Control (`--phase resample`) on dev tasks; confirm survivors on the `4` untouched holdouts (`pretrain-shard-corruption`, `kv-live-surgery`, `coq-block-bound`, `vf2-speedup-networkx`) only after a dev win. Keep `deepseek-v4-pro` excluded.
 
-### Live state (2026-11-26 16:09 UTC+8, DeepSeek PEAK window until `18:00 UTC+8`)
+### Live state (2026-11-26 16:37 UTC+8, DeepSeek PEAK window until `18:00 UTC+8`)
 
 1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥142.99 CNY`** (`USD: -0.06`). `.env.deepseek`: **`$0.14 USD`**. Cumulative campaign live spend `~$6.26 USD` (`<$10`). `~/.config/jcode/deepseek.env` is dead; do not use it.
 2. **Off-peak schedule (`api-docs.deepseek.com`):** Peak Mon–Fri `01:00–04:00 UTC` (09:00–12:00 UTC+8) and `06:00–10:00 UTC` (14:00–18:00 UTC+8); **50% off all other hours**.
 3. **Active policy:** Tokens-per-solved **uncapped** during capability discovery (`2026-11-26`); drop `--shell on` alone (`0` gain at `1.73×` CNY); Harbor discovery defaults updated (`inherit_env=True`, `head-tail`, `errors`, `minimal`, `workdir="auto"`, `allow_paths`, `budget_usd=2.0`, `400`/`800`, `exec_timeout_secs=600`, `same_action_cycles=10`) while host `rof run` safety defaults stay strict (`inherit_env=false`, allowlist); keep `4` holdouts untouched.
 4. **Frozen runtime & verification (Phase 1 + Phase 1b, commit `ae7516a`):**
    - Runtime bundle: `target/phase1-runtime-20261126/rof` (SHA-256 `97f88014c62dc1f24d91ce8c5e0484b434b4a2a3b08ea35bdb026dea3f0413ee`, Harbor version `runtime-bundle-97f88014c62dc1f2`).
-   - Verification green: `483` Rust tests passed (`+ 2` ignored live-smoke), `cargo clippy --workspace --tests -- -D warnings` clean, `cargo fmt --all -- --check` clean, `48/48` Python tests (`tools/test_*.py`) + `tools/harbor_rof.py` passed; Phase 2 dry-runs (`--phase all`, `--phase resample`, fail-closed `--tasks` holdout guard) green.
+   - Verification green: `483` Rust tests passed (`+ 2` ignored live-smoke), `cargo clippy --workspace --tests -- -D warnings` clean, `cargo fmt --all -- --check` clean, `48/48` Python tests (`tools/test_*.py`) + `tools/harbor_rof.py` passed; Phase 2 dry-runs (`--phase all` 18 trials / 9 tasks, `--phase resample`, fail-closed `--tasks` holdout guard) green.
    - Prior raw ledgers kept (`jobs/` cleaned for disk headroom): `target/tb41-ablation-20261126/`, `target/tb41-slice-preflight-20261125/slice-manifest.json`, `target/tb41-floor-20261125/`.
 
-Disk: `/mnt/models` **`19.95 GiB` free** (`54%` used; active Docker preflight running); `/` **`5.66 GiB` free** (`96%` used). Build with `CARGO_INCREMENTAL=0`.
+Disk: `/mnt/models` **`17.52 GiB` free** (`61%` used); `/` **`6.52 GiB` free** (`96%` used). Build with `CARGO_INCREMENTAL=0`.
 
 ## Earlier 2026-11-26 (WAL audit & dev ablation)
 
