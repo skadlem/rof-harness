@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import posixpath
 import shlex
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -28,15 +29,19 @@ class RofOptions(InstalledAgentOptions):
     runtime_dir: Path = Field(
         description="Host directory containing the frozen ROF runtime bundle."
     )
-    workdir: str = Field(default="/app", pattern=r"^/.+")
-    budget_tokens: int = Field(default=300000, ge=0)
-    budget_steps: int = Field(default=60, gt=0)
-    budget_actions: int = Field(default=120, gt=0)
-    budget_usd: float | None = Field(default=None, ge=0)
-    budget_wallclock_secs: int | None = Field(default=None, gt=0)
-    max_tokens: int | None = Field(default=8000, ge=0)
+    workdir: str = Field(default="auto", pattern=r"^(auto|/.+)$")
+    allow_paths: list[str] = Field(
+        default_factory=lambda: ["/workspace", "/output", "/data"]
+    )
+    inherit_env: bool = True
+    budget_tokens: int = Field(default=0, ge=0)
+    budget_steps: int = Field(default=400, gt=0)
+    budget_actions: int = Field(default=800, gt=0)
+    budget_usd: float | None = Field(default=2.0, ge=0)
+    budget_wallclock_secs: int | None = Field(default=7200, gt=0)
+    max_tokens: int | None = Field(default=0, ge=0)
     budget_shape: Literal["gross", "miss-plus-out"] = "gross"
-    observation_keep: int | None = Field(default=None, gt=0)
+    observation_keep: int | None = Field(default=1000, gt=0)
     preserve_failed_checks: bool = False
     budget_line: Literal["legacy", "requests"] = "legacy"
     archive_output: bool = False
@@ -52,20 +57,41 @@ class RofOptions(InstalledAgentOptions):
     context_capacity: int | None = Field(default=None, gt=0)
     output_reserve: int | None = Field(default=None, ge=0)
     checkpoint_sources: bool = False
-    workflow: Literal["legacy", "minimal"] = "legacy"
+    workflow: Literal["legacy", "minimal"] = "minimal"
     reasoning_effort: Literal["low", "high", "xhigh", "max"] | None = None
-    thinking_keep: int | None = Field(default=None, gt=0)
-    exec_output: Literal["legacy", "head-tail"] = "legacy"
-    rollback_scope: Literal["all", "errors"] = "all"
+    thinking_keep: int | None = Field(default=1000, gt=0)
+    exec_output: Literal["legacy", "head-tail"] = "head-tail"
+    rollback_scope: Literal["all", "errors"] = "errors"
+    exec_timeout_secs: int = Field(default=600, gt=0)
+    same_action_cycles: int = Field(default=10, ge=0)
     self_verify: bool = False
-    stream: bool = False
+    review: bool = False
+    stream: bool = True
 
     @model_validator(mode="after")
     def validate_evidence(self):
+        for raw in self.allow_paths:
+            if not raw.startswith("/"):
+                raise ValueError(f"allow_paths entry must be absolute: {raw!r}")
+            norm = posixpath.normpath("/" + raw.lstrip("/"))
+            if (
+                norm == "/"
+                or norm == "/logs"
+                or norm.startswith("/logs/")
+                or norm == "/tests"
+                or norm.startswith("/tests/")
+            ):
+                raise ValueError(f"allow_paths entry forbidden: {raw!r}")
         if self.repo_evidence and not self.repo_lookup:
             raise ValueError("repo_evidence requires repo_lookup")
         if self.self_verify and self.completion_check is not None:
             raise ValueError("self_verify cannot be combined with completion_check")
+        if self.review and (
+            self.self_verify or self.completion_check is not None or self.history_read
+        ):
+            raise ValueError(
+                "review cannot be combined with self_verify, completion_check, or history_read"
+            )
         if self.checkpoint_sources and self.compaction is None:
             raise ValueError("checkpoint_sources requires compaction")
         if self.compaction is not None:
@@ -153,6 +179,14 @@ class RofAgent(BaseInstalledAgent):
         model = self.model_name.split("/", 1)[1]
         logs = self.environment_logs_dir / "rof"
         workdir = self.options.workdir
+        if workdir == "auto":
+            probe = await environment.exec(command="pwd")
+            detected = (probe.stdout or "").strip() if probe.return_code == 0 else ""
+            workdir = (
+                detected
+                if detected.startswith("/") and detected != "/" and "\n" not in detected
+                else "/app"
+            )
         quoted_workdir = shlex.quote(workdir)
         args = [
             str(_REMOTE / "ld-linux-x86-64.so.2"),
@@ -241,12 +275,18 @@ class RofAgent(BaseInstalledAgent):
             args.extend(("--thinking-keep", str(self.options.thinking_keep)))
         if self.options.reasoning_effort is not None:
             args.extend(("--reasoning-effort", self.options.reasoning_effort))
-        if self.options.exec_output != "legacy":
-            args.extend(("--exec-output", self.options.exec_output))
-        if self.options.rollback_scope != "all":
-            args.extend(("--rollback-scope", self.options.rollback_scope))
+        args.extend(("--exec-output", self.options.exec_output))
+        args.extend(("--rollback-scope", self.options.rollback_scope))
+        args.extend(("--exec-timeout-secs", str(self.options.exec_timeout_secs)))
+        args.extend(("--same-action-cycles", str(self.options.same_action_cycles)))
+        if self.options.inherit_env:
+            args.extend(("--inherit-env", "on"))
+        for path in self.options.allow_paths:
+            args.extend(("--allow-path", path))
         if self.options.self_verify:
             args.extend(("--self-verify", "on"))
+        if self.options.review:
+            args.extend(("--review", "on"))
         if self.options.stream:
             args.extend(("--stream", "on"))
         command = (
@@ -331,9 +371,21 @@ def _check_usage_context() -> None:
         default.budget_steps,
         default.budget_actions,
         default.budget_shape,
-    ) == (300000, 60, 120, "gross")
-    assert default.observation_keep is None
-    assert default.thinking_keep is None
+    ) == (0, 400, 800, "gross")
+    assert default.workdir == "auto"
+    assert default.allow_paths == ["/workspace", "/output", "/data"]
+    assert default.inherit_env is True
+    assert default.budget_usd == 2.0
+    assert default.budget_wallclock_secs == 7200
+    assert default.max_tokens == 0
+    assert default.observation_keep == 1000
+    assert default.thinking_keep == 1000
+    assert default.workflow == "minimal"
+    assert default.exec_output == "head-tail"
+    assert default.rollback_scope == "errors"
+    assert default.exec_timeout_secs == 600
+    assert default.same_action_cycles == 10
+    assert default.stream is True
     assert RofOptions(runtime_dir=Path("/tmp"), thinking_keep=256).thinking_keep == 256
     try:
         RofOptions(runtime_dir=Path("/tmp"), thinking_keep=-1)

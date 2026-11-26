@@ -34,8 +34,9 @@ Ordered and spend-gated plan of open work. Decision records and measurements liv
    locally and opt-in ([phase-0-2](phase-0-2-implementation.md),
    [phase-3-5](phase-3-5-implementation.md)); Phase 5 paused on an unknown-usage reset.
    Remaining open sequence: development screening → held-out confirmation on untouched TB4.1.0
-   CPU tasks, admitting promotions only on held-out solve gain within ≤1.3× tokens per solved
-   task and the USD ceiling.
+   CPU tasks, admitting promotions on net held-out solve gain within the hard USD/CNY campaign
+   ceiling (owner directive 2026-11-26: `≤1.3×` tokens-per-solved guardrail lifted/uncapped during
+   capability discovery; still log token and live spend ratios).
 3. **Opt-in mechanisms awaiting benchmark validation or observed-need gates:**
    - `--compaction FRAC` (with `--context-capacity` and `--output-reserve`),
      `--history-read on` and `--checkpoint-sources on`: implemented off; gated on observed

@@ -21,7 +21,7 @@
 
 ### Arm configuration (defaults unchanged)
 
-All three arms shared `model=openai/deepseek-reasoner`, `max_turns=250`, `budget_tokens=0` (uncapped), `budget_usd=0.60`, `budget_wallclock_secs=28800`, `max_tokens` omitted, `stream=True`, `workflow="legacy"`, `exec_output="legacy"`, `rollback_scope="batch"`, `steer=False`:
+All three arms shared `model=openai/deepseek-flash`, `budget_steps=200`, `budget_actions=400`, `budget_tokens=0` (uncapped), `budget_usd=0.80`, `budget_wallclock_secs=7200`, `max_tokens` omitted (`0`), `observation_keep=1000`, `thinking_keep=1000`, `stream=True`, `workflow="legacy"`, `exec_output="legacy"`, `rollback_scope="all"`, `steer=False`:
 
 | Arm | Single-knob override vs `control` |
 |---|---|

@@ -14,7 +14,7 @@ use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome};
 
 use crate::common::{
     apply_hunk, cap_chars, drop_front_bytes, parse_args, path_err, EDIT_FILE_CAP, EDIT_REPLACE_CAP,
-    EXEC_TIMEOUT, OUT_CAP,
+    OUT_CAP,
 };
 use crate::policy::{resolve_under, Policy};
 use crate::runner::{cmd_schema, run_allowed_raw, split_cmd, CmdArgs};
@@ -150,7 +150,7 @@ impl Tool for ArchivedExec {
         let (ok, output, truncated) = crate::runner::run_allowed_archived(
             &self.policy,
             &args.cmd,
-            EXEC_TIMEOUT,
+            self.policy.exec_timeout,
             &cancel,
             &path,
         )
@@ -512,7 +512,7 @@ impl Tool for Shell {
             .collect::<Vec<_>>()
             .join(" ");
         let (ok, content, truncated) =
-            run_allowed_raw(&self.policy, &cmd, EXEC_TIMEOUT, &cancel).await?;
+            run_allowed_raw(&self.policy, &cmd, self.policy.exec_timeout, &cancel).await?;
         Ok(ToolOutcome {
             content,
             truncated,
@@ -857,8 +857,7 @@ impl Tool for MultiEdit {
             if h.replace.len() > EDIT_REPLACE_CAP {
                 return Err(ToolError::Failed("replace over 256KB cap".into()));
             }
-            let p = resolve_under(&self.policy.root, &h.path, true, &self.policy.denied_globs)
-                .map_err(path_err)?;
+            let p = self.policy.resolve_path(&h.path, true).map_err(path_err)?;
             if !paths.insert(p.clone()) {
                 return Err(ToolError::Failed("duplicate path in multi_edit".into()));
             }
@@ -1084,7 +1083,10 @@ impl Tool for ProcessTool {
                         "process input exceeds 8192-byte cap".into(),
                     ));
                 }
-                let write = tokio::time::timeout(EXEC_TIMEOUT, input.write_all(data.as_bytes()));
+                let write = tokio::time::timeout(
+                    self.state.policy.exec_timeout,
+                    input.write_all(data.as_bytes()),
+                );
                 tokio::select! {
                     _ = cancel.cancelled() => return Err(ToolError::Failed("cancelled while writing process input".into())),
                     result = write => match result {

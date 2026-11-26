@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome, TOOL_TEST};
 
-use crate::common::{parse_args, policy_wording, EXEC_TIMEOUT};
+use crate::common::{parse_args, policy_wording};
 use crate::policy::Policy;
 use crate::runner::{cmd_schema, run_allowed, CmdArgs};
 
@@ -30,7 +30,7 @@ impl Tool for TestTool {
     ) -> Result<ToolOutcome, ToolError> {
         let args: CmdArgs = parse_args(&inv.args)?;
         let (ok, out, truncated) =
-            run_allowed(&self.policy, &args.cmd, EXEC_TIMEOUT, &cancel).await?;
+            run_allowed(&self.policy, &args.cmd, self.policy.exec_timeout, &cancel).await?;
         // Cascade policy (what FAIL does to the loop) lives in loop/bets, not here.
         let content = if ok {
             format!("PASS: {}\n{out}", args.cmd)

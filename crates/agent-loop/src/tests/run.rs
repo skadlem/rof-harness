@@ -1363,8 +1363,8 @@ async fn char_mid_tool_cancel_aborts_as_cancelled() {
         elapsed < Duration::from_secs(5),
         "must not wait out the 30s tool, took {elapsed:?}"
     );
-    // The cancelled call is a durable error result; the failed batch's
-    // rollback notice follows before the terminal TurnEnd.
+    // The cancelled call is a durable error result; zero files changed, so no
+    // rollback notice is recorded before the terminal TurnEnd.
     assert_eq!(
         run_kinds(&state.items),
         vec![
@@ -1374,7 +1374,6 @@ async fn char_mid_tool_cancel_aborts_as_cancelled() {
             "Assistant",
             "ToolCall",
             "ToolResult",
-            "Attempt",
             "TurnEnd",
         ]
     );

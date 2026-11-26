@@ -358,27 +358,27 @@ async fn settle_usage_rides_message_end_and_cumulates_on_turn_end() {
 #[tokio::test]
 async fn errors_only_scope_sends_no_notice_when_nothing_changed() {
     let root = run_tmp("errors-only-no-change");
-    let client = FakeLlm {
-        order: Arc::new(Mutex::new(Vec::new())),
-        requests: Default::default(),
-        queue: Mutex::new(VecDeque::from([
-            script_resp(
-                vec![("c1", "boom", serde_json::json!({}))],
-                StopReason::ToolUse,
-            ),
-            text_resp("done"),
-        ])),
-    };
     let registry = run_registry(&root);
     let run_once = |scope: bool| {
-        let (client, registry, root) = (&client, &registry, &root);
+        let (registry, root) = (&registry, &root);
         async move {
+            let client = FakeLlm {
+                order: Arc::new(Mutex::new(Vec::new())),
+                requests: Default::default(),
+                queue: Mutex::new(VecDeque::from([
+                    script_resp(
+                        vec![("c1", "boom", serde_json::json!({}))],
+                        StopReason::ToolUse,
+                    ),
+                    text_resp("done"),
+                ])),
+            };
             let mut state = LoopState::new();
             let mut emitter = Emitter::new();
             let _ = run(
                 &mut state,
                 Run {
-                    provider: client,
+                    provider: &client,
                     registry,
                     agent: "agent",
                     workdir: root,
@@ -399,8 +399,67 @@ async fn errors_only_scope_sends_no_notice_when_nothing_changed() {
         }
     };
     assert!(
+        !run_once(false).await,
+        "a failed batch that changed nothing has nothing to revert (default scope)"
+    );
+    assert!(
         !run_once(true).await,
-        "a failed batch that changed nothing has nothing to revert"
+        "a failed batch that changed nothing has nothing to revert (errors-only scope)"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn failed_batch_creating_empty_file_still_rolls_back_and_emits_notice() {
+    let root = run_tmp("empty-file-rollback");
+    std::fs::write(root.join("seed.rs"), "seed\n").unwrap();
+    let client = FakeLlm {
+        order: Arc::new(Mutex::new(Vec::new())),
+        requests: Default::default(),
+        queue: Mutex::new(VecDeque::from([
+            script_resp(
+                vec![
+                    (
+                        "c1",
+                        "write",
+                        serde_json::json!({"path": "empty.txt", "content": ""}),
+                    ),
+                    ("c2", "boom", serde_json::json!({})),
+                ],
+                StopReason::ToolUse,
+            ),
+            text_resp("done"),
+        ])),
+    };
+    let registry = run_registry(&root);
+    let mut state = LoopState::new();
+    let mut emitter = Emitter::new();
+    let outcome = run(
+        &mut state,
+        Run {
+            provider: &client,
+            registry: &registry,
+            agent: "agent",
+            workdir: &root,
+            emitter: &mut emitter,
+            bets: &NoBets,
+            cfg: RunConfig::default(),
+        },
+        vec![Input::User("go".into())],
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Done), "got {outcome:?}");
+    assert!(
+        !root.join("empty.txt").exists(),
+        "empty new file (0 @@ hunks) must still roll back"
+    );
+    assert!(
+        state.items.iter().any(|i| matches!(
+            &i.kind,
+            ItemKind::Attempt { error, .. } if error.contains("whole batch was reverted")
+        )),
+        "ROLLBACK_NOTICE must still be emitted when empty new file rolls back"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

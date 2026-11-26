@@ -359,7 +359,7 @@ async fn output_read_paginates_archived_full_output() {
         .unwrap();
     let result = invoke(
         exec.as_ref(),
-        serde_json::json!({"cmd":"python3 -c \"print('A'*9000); print('target-marker'); print('target-marker'); print('target-marker')\""}),
+        serde_json::json!({"cmd":"python3 -c \"print('A'*35000); print('target-marker'); print('target-marker'); print('target-marker')\""}),
     )
     .await
     .unwrap();
@@ -382,7 +382,7 @@ async fn output_read_paginates_archived_full_output() {
         .unwrap();
     let page = invoke(
         read.as_ref(),
-        serde_json::json!({"handle":handle,"offset":9000,"limit":32}),
+        serde_json::json!({"handle":handle,"offset":35000,"limit":32}),
     )
     .await
     .unwrap();
@@ -711,10 +711,10 @@ async fn repo_evidence_output_is_bounded_and_reports_omissions() {
     let result = invoke(lookup.as_ref(), serde_json::json!({"symbol":"needle"}))
         .await
         .unwrap();
-    assert!(result.content.chars().count() <= 8_000);
+    assert!(result.content.chars().count() <= 32_000);
     assert!(result.content.contains("omitted"));
     assert!(result.content.contains("shortened to 400 characters"));
-    assert!(result.content.contains("8000-character limit"));
+    assert!(result.content.contains("32000-character limit"));
     assert!(result.truncated);
 }
 

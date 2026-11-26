@@ -126,9 +126,13 @@ The ledger paragraphs below describe the earlier lookup campaign and stand as hi
 ## Objective and current state
 
 Build competitive coding-agent capability, judged on pinned external tasks and same-model
-comparisons. Default admission requires total tokens per solved task at or below 1.3x the matched
-reference; candidates may be retained above that ratio without being promoted or authorized for
-spend. Cost is not the objective. Current external reference: Terminal-Bench CPU 4.1.0 (63 tasks,
+comparisons. **Owner policy update (2026-11-26):** during capability discovery, the earlier
+`≤1.3×` tokens-per-solved-task promotion guardrail is **lifted (uncapped)** because near-zero
+control solve floors leave the ratio undefined or distorting and `96%–99%` prefix caching decouples
+gross input tokens from live CNY/USD cost (ParetoSaddler split: discover capability first, enforce
+efficiency once capability stabilizes). Runs still log gross/cached tokens and live CNY/USD per
+trial and per solved task, bounded by hard campaign/trial balance caps. Cost is not the objective.
+Current external reference: Terminal-Bench CPU 4.1.0 (63 tasks,
 tag `v4.1.0`, commit `4070d6cef56a7d20cb5dc98d5e10ada88a6b9440`, verified 2026-11-10, rechecked
 2026-11-11; recheck again later).
 

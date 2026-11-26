@@ -8,20 +8,27 @@ CLI guards (`crates/rof/src/workdir.rs`).
 - Command allowlist for `exec`/`test`: `--allow-cmd` binary prefixes,
   skipped only by the explicit `--exec-policy any`.
 - Path policy for file tools: root-anchored to the policy root (a leading
-  `/app/` is that root, so the workspace can be addressed as task statements
-  spell it), symlink-safe (a symlinked directory cannot launder writes out of
-  the tree). Secrets globs apply to requested and resolved paths and to
-  recursive search descendants.
+  `/app/` falls back to that root when unmatched by `root`/`extra_roots`, so
+  the workspace can be addressed as task statements spell it), symlink-safe (a
+  symlinked directory cannot launder writes out of the tree). Opt-in
+  `--allow-path DIR` (`Policy.extra_roots`, default empty on host `rof run`)
+  permits additional absolute container directories (e.g. `/output`,
+  `/workspace`, `/data`) while rejecting `/`, `/logs`, and `/tests`. Secrets
+  globs and `.git` write-denial apply to requested and resolved paths across all
+  roots and recursive search descendants.
 - `--workdir` must be a disposable scratch directory; refused (exit 2)
   for `/`, `$HOME`, the harness checkout, and repos with uncommitted
   changes unless `--allow-dirty-workdir` is passed.
 - Credentials: the API key is read from the env var named by
   `--api-key-env` (default `OPENAI_API_KEY`); missing credentials fail
   fast before any spend (exit 4). The key never appears in argv or logs.
-- `exec`/`test` children get a cleared environment: PATH, HOME, USER, LANG,
-  LC_ALL, TERM, TMPDIR, CARGO_HOME and RUSTUP_HOME, plus names given with
-  `--pass-env NAME`. A name ending in `API_KEY` is never forwarded; a key
-  under any other name (for example `GO_KEY`) is forwarded if listed.
+- `exec`/`test` children get a cleared environment by default: PATH, HOME, USER,
+  LANG, LC_ALL, TERM, TMPDIR, CARGO_HOME and RUSTUP_HOME, plus names given with
+  `--pass-env NAME`. Opt-in `--inherit-env on` (enabled by default in Harbor
+  container runs) inherits the process environment so container `ENV` variables
+  survive. Names ending in `API_KEY`, malformed names, and the active
+  `--api-key-env` name (`Policy.redacted_env`) are always withheld from children
+  even under `--inherit-env on` or `--pass-env`.
 - `--mcp` servers are spawned with this process's full environment (no
   clearing), so they can read the provider key.
 

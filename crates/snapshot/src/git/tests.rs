@@ -725,3 +725,40 @@ fn ensure_succeeds_with_leftover_bare_git_dir() {
     tree.ensure().unwrap();
     assert_eq!(workdir_state(&dir), WorkdirState::Clean);
 }
+
+#[test]
+fn head_and_reset_to_reverts_and_preserves_excluded_sidecars() {
+    let dir = scratch("reset-to");
+    std::fs::write(dir.join("a.rs"), "one\n").unwrap();
+    let tree = TreeService::new(&dir);
+    tree.ensure().unwrap();
+    let rev = tree.head().unwrap();
+    assert!(!rev.is_empty());
+
+    let exclude_path = dir.join(".git/info/exclude");
+    let mut exclude = std::fs::read_to_string(&exclude_path).unwrap();
+    exclude.push_str(".rof-events.jsonl\n");
+    std::fs::write(&exclude_path, exclude).unwrap();
+    std::fs::write(dir.join(".rof-events.jsonl"), "{\"ok\":true}\n").unwrap();
+
+    // Advance HEAD via baseline, then dirty both tracked and untracked paths.
+    std::fs::write(dir.join("a.rs"), "two\n").unwrap();
+    std::fs::write(dir.join("committed_later.rs"), "later\n").unwrap();
+    tree.baseline().unwrap();
+    assert_ne!(tree.head().unwrap(), rev);
+
+    std::fs::write(dir.join("a.rs"), "three\n").unwrap();
+    std::fs::write(dir.join("stray.rs"), "stray\n").unwrap();
+
+    let left = tree.reset_to(&rev).unwrap();
+    assert!(left.is_empty(), "expected clean reset, got {left:?}");
+    assert_eq!(tree.head().unwrap(), rev);
+    assert_eq!(std::fs::read_to_string(dir.join("a.rs")).unwrap(), "one\n");
+    assert!(!dir.join("committed_later.rs").exists());
+    assert!(!dir.join("stray.rs").exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".rof-events.jsonl")).unwrap(),
+        "{\"ok\":true}\n"
+    );
+    assert!(clean(&tree.diff().unwrap()));
+}

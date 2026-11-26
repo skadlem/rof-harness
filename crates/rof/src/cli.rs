@@ -11,7 +11,7 @@ use provider_openai::EndpointProfile;
 
 use crate::workdir::resolve_log_path;
 
-pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--workdir must be a disposable dir: never /, $HOME, or the harness checkout) --model ID [--endpoint URL] [--api-key-env NAME] [--header NAME:VALUE] [--allow-cmd CMD...] [--budget-steps N] [--budget-actions N] [--budget-tokens N] [--budget-spend-cents N] [--budget-wallclock-secs N] [--budget-shape gross|miss-plus-out] [--exec-policy allowlist|any] [--max-tokens N|omit] [--reasoning-effort LEVEL] [--steer on|off] [--streak-steer on|off] [--deliverable PATH]... [--deliverable-steer on|off] [--workflow legacy|minimal] [--observation-keep N] [--preserve-failed-checks on|off] [--rollback-scope all|errors] [--exec-output legacy|head-tail] [--stall-threshold N] [--budget-line legacy|requests] [--archive-output on|off] [--shell on|off] [--processes on|off] [--multi-edit on|off] [--stream on|off] [--mcp 'CMD ARGS']... [--context-file PATH]... [--proof-cmd CMD] [--completion-check CMD] [--self-verify on|off] [--repo-lookup on|off] [--repo-evidence on|off] [--incentives LEVEL] [--bets] [--compaction FRAC --context-capacity N --output-reserve N] [--checkpoint-sources on|off] [--history-read on|off] [--review on|off] [--procedure-file PATH]... [--dump-events PATH] [--log-path PATH] [--no-log] [--resume LOG] [--keep-thinking] [--thinking-keep N] [--collapse-hysteresis N] [--allow-dirty-workdir] [--allow-inert-spend-cap] [--pass-env NAME]... [--agents FILE]
+pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--workdir must be a disposable dir: never /, $HOME, or the harness checkout) --model ID [--endpoint URL] [--api-key-env NAME] [--header NAME:VALUE] [--allow-cmd CMD...] [--allow-path DIR]... [--budget-steps N] [--budget-actions N] [--budget-tokens N] [--budget-spend-cents N] [--budget-wallclock-secs N] [--budget-shape gross|miss-plus-out] [--exec-policy allowlist|any] [--max-tokens N|omit] [--reasoning-effort LEVEL] [--steer on|off] [--streak-steer on|off] [--deliverable PATH]... [--deliverable-steer on|off] [--workflow legacy|minimal] [--observation-keep N] [--preserve-failed-checks on|off] [--rollback-scope all|errors] [--exec-output legacy|head-tail] [--stall-threshold N] [--budget-line legacy|requests] [--archive-output on|off] [--shell on|off] [--processes on|off] [--multi-edit on|off] [--stream on|off] [--mcp 'CMD ARGS']... [--context-file PATH]... [--proof-cmd CMD] [--completion-check CMD] [--self-verify on|off] [--repo-lookup on|off] [--repo-evidence on|off] [--incentives LEVEL] [--bets] [--compaction FRAC --context-capacity N --output-reserve N] [--checkpoint-sources on|off] [--history-read on|off] [--review on|off] [--procedure-file PATH]... [--dump-events PATH] [--log-path PATH] [--no-log] [--resume LOG] [--keep-thinking] [--thinking-keep N] [--collapse-hysteresis N] [--allow-dirty-workdir] [--allow-inert-spend-cap] [--pass-env NAME]... [--inherit-env on|off] [--exec-timeout-secs N] [--same-action-cycles N] [--agents FILE]
 --budget-tokens N: cumulative token cap (0 = uncapped; default preset 50000)
 --budget-spend-cents N: spend cap in USD cents (0 = uncapped; default preset 400 = $4.00)
 --budget-wallclock-secs N: wallclock cap in seconds (N > 0; default 900s preset or 3600s when budget flags are set)
@@ -36,8 +36,12 @@ pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--work
 --thinking-keep N: echoed-reasoning rows kept per assistant message (flag wins over THINKING_KEEP; unset leaves the loop default)
 --collapse-hysteresis N: collapse-boundary hysteresis rows (flag wins over COLLAPSE_HYSTERESIS; unset leaves the loop default)
 --allow-dirty-workdir: run inside a dirty git workdir (default: refuse; allowed dirt appears in the reported patch)
+--allow-path DIR: repeatable absolute extra root for view/search/edit/write/multi_edit (rejects /, /logs, /tests; default unset)
 --allow-inert-spend-cap: run when the $ cap cannot fire because the price book does not price --model (default: refuse; the inert cap is warned once)
 --pass-env NAME: forward env var to exec/test children (repeatable; provider-key-shaped names stay withheld at spawn)
+--inherit-env on|off: inherit process env into exec/test/shell children, withholding API-key names and --api-key-env (default off)
+--exec-timeout-secs N: per-command exec/test/shell timeout in seconds (N > 0; default 600)
+--same-action-cycles N: halt after N identical consecutive tool+output cycles (0 = disable; default 3)
 --repo-lookup on|off: opt-in literal repository lookup (default off)
 --rollback-scope all|errors: errors keeps a batch when a call ran to completion and reported failure (non-zero exit, FAIL); denials and tool errors still roll back, and the notice is sent only when files changed (experimental, unmeasured; default all)
 --exec-output legacy|head-tail: head-tail puts [exit N] first on exec (test uses PASS/FAIL), keeps head and tail of long exec/test output, and returns partial output on timeout (experimental, unmeasured; default legacy)
@@ -45,7 +49,7 @@ pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--work
 --repo-evidence on|off: enriched bounded definition/test/config candidates; requires --repo-lookup on (default off)
 --completion-check CMD: exact public test command checked on Done, at most one repair and two checks within the original caps; argv, no shell; cannot combine with --review on (default unset)
 --self-verify on|off: opt-in one-shot in-context self-verification hold before Done; conflicts with --completion-check and --review on (default off)
---review on|off: opt-in bounded fresh-context read-only defect review and one repair continuation; default off
+--review on|off: opt-in adversarial defect review (view/search/exec, workspace reset post-review) and warm repair continuation; default off
 --procedure-file PATH: add a validated JSON procedure record (repeatable); only case-insensitive literal cue matches are injected, with bounded text and explicit source repositories
 exit codes: 0 done, 2 usage/parse, 3 run failure (halt/cancel/provider), 4 missing credentials, 5 log failure, 6 snapshot failure, 7 input/config failure, 8 unmet completion predicate";
 
@@ -65,6 +69,7 @@ pub(crate) struct Args {
     /// Extra request headers as NAME:VALUE (e.g. x-opencode-session:<id>).
     pub headers: Vec<String>,
     pub allow_cmd: Vec<String>,
+    pub allow_paths: Vec<PathBuf>,
     /// Command-allowlist policy for exec/test (`Allowlist` default). `Any`
     /// skips the list: the caller owns a real process boundary (in-container
     /// eval wraps exec as `docker exec <container>`).
@@ -142,6 +147,9 @@ pub(crate) struct Args {
     /// Extra env names forwarded to `exec`/`test` children on top of the
     /// fixed pass-through set (repeatable).
     pub pass_env: Vec<String>,
+    pub inherit_env: bool,
+    pub exec_timeout_secs: Option<u64>,
+    pub same_action_cycles: Option<u32>,
     pub preserve_failed_checks: bool,
     /// `--rollback-scope errors` (default `all`): completed failing calls keep the batch.
     pub rollback_errors_only: bool,
@@ -230,6 +238,7 @@ struct RunBuilder {
     api_key_env: Option<String>,
     headers: Vec<String>,
     allow_cmd: Vec<String>,
+    allow_paths: Vec<PathBuf>,
     exec_policy: Option<tools_std::ExecPolicy>,
     budget_steps: Option<u32>,
     budget_actions: Option<u32>,
@@ -265,6 +274,9 @@ struct RunBuilder {
     allow_dirty_workdir: bool,
     allow_inert_spend_cap: bool,
     pass_env: Vec<String>,
+    inherit_env: bool,
+    exec_timeout_secs: Option<u64>,
+    same_action_cycles: Option<u32>,
     preserve_failed_checks: bool,
     rollback_errors_only: bool,
     head_tail_output: bool,
@@ -572,6 +584,41 @@ fn set_allow_cmd(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
+fn normalize_abs_path(path: &std::path::Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::Prefix(p) => out.push(p.as_os_str()),
+            std::path::Component::RootDir => out.push("/"),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::Normal(s) => out.push(s),
+        }
+    }
+    out
+}
+
+fn set_allow_path(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    let raw = v.ok_or("--allow-path needs a directory path")?;
+    let p = std::path::Path::new(&raw);
+    if raw.trim().is_empty() || !p.is_absolute() {
+        return Err(format!(
+            "--allow-path expects an absolute directory path, got {raw:?}"
+        ));
+    }
+    let norm = normalize_abs_path(p);
+    if norm == std::path::Path::new("/") || norm.starts_with("/logs") || norm.starts_with("/tests")
+    {
+        return Err(format!(
+            "--allow-path forbids filesystem root, /logs, and /tests: {raw:?}"
+        ));
+    }
+    b.allow_paths.push(norm);
+    Ok(())
+}
+
 fn set_context_file(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
     if let Some(v) = v {
         b.context_files.push(v);
@@ -740,6 +787,25 @@ fn set_pass_env(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
     if let Some(v) = v {
         b.pass_env.push(v);
     }
+    Ok(())
+}
+
+fn set_inherit_env(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    b.inherit_env = parse_toggle("--inherit-env", v)?;
+    Ok(())
+}
+
+fn set_exec_timeout_secs(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    let secs: u64 = parse_int("--exec-timeout-secs", "positive", v)?;
+    if secs == 0 {
+        return Err("--exec-timeout-secs must be > 0".into());
+    }
+    b.exec_timeout_secs = Some(secs);
+    Ok(())
+}
+
+fn set_same_action_cycles(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    b.same_action_cycles = Some(parse_int("--same-action-cycles", "non-negative", v)?);
     Ok(())
 }
 
@@ -940,6 +1006,11 @@ const RUN_FLAGS: &[Flag<RunBuilder>] = &[
         set: set_allow_cmd,
     },
     Flag {
+        name: "--allow-path",
+        takes_value: true,
+        set: set_allow_path,
+    },
+    Flag {
         name: "--context-file",
         takes_value: true,
         set: set_context_file,
@@ -1039,6 +1110,21 @@ const RUN_FLAGS: &[Flag<RunBuilder>] = &[
         takes_value: true,
         set: set_pass_env,
     },
+    Flag {
+        name: "--inherit-env",
+        takes_value: true,
+        set: set_inherit_env,
+    },
+    Flag {
+        name: "--exec-timeout-secs",
+        takes_value: true,
+        set: set_exec_timeout_secs,
+    },
+    Flag {
+        name: "--same-action-cycles",
+        takes_value: true,
+        set: set_same_action_cycles,
+    },
 ];
 
 pub(crate) fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -1127,6 +1213,7 @@ fn parse_cmd(argv: &[String], cmd: &str, usage: &str) -> Result<Args, String> {
         api_key_env: b.api_key_env.unwrap_or_else(|| "OPENAI_API_KEY".into()),
         headers: b.headers,
         allow_cmd: b.allow_cmd,
+        allow_paths: b.allow_paths,
         exec_policy,
         budget_steps: b.budget_steps,
         budget_actions: b.budget_actions,
@@ -1159,6 +1246,9 @@ fn parse_cmd(argv: &[String], cmd: &str, usage: &str) -> Result<Args, String> {
         collapse_hysteresis: b.collapse_hysteresis,
         allow_dirty_workdir: b.allow_dirty_workdir,
         pass_env: b.pass_env,
+        inherit_env: b.inherit_env,
+        exec_timeout_secs: b.exec_timeout_secs,
+        same_action_cycles: b.same_action_cycles,
         preserve_failed_checks: b.preserve_failed_checks,
         rollback_errors_only: b.rollback_errors_only,
         head_tail_output: b.head_tail_output,
@@ -1240,6 +1330,9 @@ pub(crate) fn budget_for(args: &Args) -> Result<BudgetGuard, String> {
     }
     if let Some(cents) = args.budget_spend_cents {
         b.max_spend_cents = (cents > 0).then_some(cents);
+    }
+    if let Some(n) = args.same_action_cycles {
+        b.same_action_cycles = n;
     }
     // The child pool is carved out of the root's token budget up front.
     let root_tokens = match &args.agents {
@@ -1442,6 +1535,7 @@ mod tests {
                 api_key_env: "OPENAI_API_KEY".into(),
                 headers: Vec::new(),
                 allow_cmd: vec!["cargo test".into(), "true".into()],
+                allow_paths: Vec::new(),
                 exec_policy: tools_std::ExecPolicy::Allowlist,
                 budget_steps: Some(7),
                 budget_actions: Some(9),
@@ -1477,6 +1571,9 @@ mod tests {
                 collapse_hysteresis: None,
                 allow_dirty_workdir: false,
                 pass_env: Vec::new(),
+                inherit_env: false,
+                exec_timeout_secs: None,
+                same_action_cycles: None,
                 preserve_failed_checks: false,
                 rollback_errors_only: false,
                 head_tail_output: false,
@@ -2390,5 +2487,72 @@ mod tests {
             "pytest"
         ]))
         .is_err());
+    }
+
+    #[test]
+    fn allow_path_accepts_absolute_extras_and_rejects_forbidden_paths() {
+        let plain = parse_args(&run_min(&[])).unwrap();
+        assert!(plain.allow_paths.is_empty());
+
+        let ok = parse_args(&run_min(&[
+            "--allow-path",
+            "/output",
+            "--allow-path",
+            "/workspace/sub/..",
+        ]))
+        .unwrap();
+        assert_eq!(
+            ok.allow_paths,
+            vec![PathBuf::from("/output"), PathBuf::from("/workspace")]
+        );
+
+        for bad in [
+            "relative",
+            "/",
+            "/logs",
+            "/logs/verifier",
+            "/tests",
+            "/tests/output",
+            "/foo/../logs",
+            "/foo/../tests/x",
+            "/foo/..",
+        ] {
+            assert!(
+                parse_args(&run_min(&["--allow-path", bad])).is_err(),
+                "must reject {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn inherit_env_exec_timeout_and_same_action_cycles_flags() {
+        let mut plain = parse_args(&run_min(&[])).unwrap();
+        assert!(!plain.inherit_env);
+        assert_eq!(plain.exec_timeout_secs, None);
+        assert_eq!(plain.same_action_cycles, None);
+        plain.model = "deepseek-flash".into();
+        assert_eq!(budget_for(&plain).unwrap().config().same_action_cycles, 3);
+
+        let mut custom = parse_args(&run_min(&[
+            "--inherit-env",
+            "on",
+            "--exec-timeout-secs",
+            "900",
+            "--same-action-cycles",
+            "0",
+        ]))
+        .unwrap();
+        custom.model = "deepseek-flash".into();
+        assert!(custom.inherit_env);
+        assert_eq!(custom.exec_timeout_secs, Some(900));
+        assert_eq!(custom.same_action_cycles, Some(0));
+        assert_eq!(budget_for(&custom).unwrap().config().same_action_cycles, 0);
+
+        custom.same_action_cycles = Some(10);
+        assert_eq!(budget_for(&custom).unwrap().config().same_action_cycles, 10);
+
+        assert!(parse_args(&run_min(&["--exec-timeout-secs", "0"])).is_err());
+        assert!(parse_args(&run_min(&["--inherit-env", "maybe"])).is_err());
+        assert!(parse_args(&run_min(&["--same-action-cycles", "-1"])).is_err());
     }
 }

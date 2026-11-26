@@ -17,6 +17,8 @@ class FakeEnvironment:
 
     async def exec(self, *, command, **kwargs):
         self.commands.append(command)
+        if command == "pwd":
+            return SimpleNamespace(stdout="/app\n", return_code=0)
         return SimpleNamespace(stdout=f"ROF_EXIT_CODE={self.exit_code}\n", return_code=0)
 
 
@@ -40,7 +42,7 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
                 new_callable=lambda: property(lambda self: connection),
             ):
                 await agent.run("goal", environment, AgentContext())
-            shell_command = environment.commands[0]
+            shell_command = environment.commands[-1]
             command = shell_command.split("set +e; ", 1)[1].split(" > ", 1)[0]
             return shlex.split(command)
 
@@ -55,10 +57,30 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
             "--completion-check",
             "--deliverable",
             "--deliverable-steer",
+            "--self-verify",
+            "--review",
+            "--budget-line",
+            "--history-read",
+            "--compaction",
         ):
             self.assertNotIn(flag, argv)
-        self.assertIn("--workflow", argv)
-        self.assertEqual(argv[argv.index("--workflow") + 1], "legacy")
+        self.assertEqual(argv[argv.index("--workflow") + 1], "minimal")
+        self.assertEqual(argv[argv.index("--exec-output") + 1], "head-tail")
+        self.assertEqual(argv[argv.index("--rollback-scope") + 1], "errors")
+        self.assertEqual(argv[argv.index("--inherit-env") + 1], "on")
+        self.assertEqual(argv[argv.index("--stream") + 1], "on")
+        self.assertEqual(argv[argv.index("--budget-tokens") + 1], "0")
+        self.assertEqual(argv[argv.index("--budget-steps") + 1], "400")
+        self.assertEqual(argv[argv.index("--budget-actions") + 1], "800")
+        self.assertEqual(argv[argv.index("--budget-spend-cents") + 1], "200")
+        self.assertEqual(argv[argv.index("--budget-wallclock-secs") + 1], "7200")
+        self.assertEqual(argv[argv.index("--max-tokens") + 1], "0")
+        self.assertEqual(argv[argv.index("--observation-keep") + 1], "1000")
+        self.assertEqual(argv[argv.index("--thinking-keep") + 1], "1000")
+        self.assertEqual(argv[argv.index("--exec-timeout-secs") + 1], "600")
+        self.assertEqual(argv[argv.index("--same-action-cycles") + 1], "10")
+        allowed = [argv[i + 1] for i, a in enumerate(argv) if a == "--allow-path"]
+        self.assertEqual(allowed, ["/workspace", "/output", "/data"])
 
     async def test_archive_output_and_shell_are_independent(self):
         archived = await self.run_agent(archive_output=True)
@@ -194,14 +216,14 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
             history_read=True,
             compaction=0.7,
             context_capacity=131072,
-            output_reserve=32768,
+            output_reserve=65536,
             checkpoint_sources=True,
         )
         for flag, value in (
             ("--history-read", "on"),
             ("--compaction", "0.7"),
             ("--context-capacity", "131072"),
-            ("--output-reserve", "32768"),
+            ("--output-reserve", "65536"),
             ("--checkpoint-sources", "on"),
         ):
             self.assertIn(flag, argv)
@@ -226,17 +248,77 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
                 "compaction": 0.7,
                 "context_capacity": 131072,
                 "output_reserve": 32768,
-                "max_tokens": 65536,
+                "max_tokens": 0,
             },
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 RofOptions(runtime_dir=Path("/tmp"), **options)
+        ok = RofOptions(
+            runtime_dir=Path("/tmp"),
+            compaction=0.7,
+            context_capacity=131072,
+            output_reserve=65536,
+            max_tokens=0,
+        )
+        self.assertEqual(ok.output_reserve, 65536)
 
     async def test_native_task_workdir_is_forwarded(self):
         argv = await self.run_agent(workdir="/workspace")
         self.assertEqual(argv[argv.index("--workdir") + 1], "/workspace")
         with self.assertRaises(ValueError):
             RofOptions(runtime_dir=Path("/tmp"), workdir="relative")
+
+    async def test_workdir_auto_probes_pwd_and_falls_back(self):
+        class ProbeEnv:
+            def __init__(self, stdout, rc=0):
+                self.stdout = stdout
+                self.rc = rc
+                self.calls = []
+
+            async def exec(self, *, command, **kwargs):
+                self.calls.append((command, kwargs))
+                if command == "pwd":
+                    return SimpleNamespace(stdout=self.stdout, return_code=self.rc)
+                return SimpleNamespace(stdout="ROF_EXIT_CODE=0\n", return_code=0)
+
+        connection = SimpleNamespace(
+            configured_base_url="https://example.invalid/v1", api_key="secret"
+        )
+        for probed, expected in [("/workspace\n", "/workspace"), ("/\n", "/app"), ("", "/app")]:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = ProbeEnv(probed)
+                agent = RofAgent(
+                    logs_dir=root, model_name="openai/model-id", runtime_dir=root, workdir="auto"
+                )
+                with patch.object(
+                    RofAgent,
+                    "model_connection",
+                    new_callable=lambda: property(lambda self: connection),
+                ):
+                    await agent.run("goal", env, AgentContext())
+                self.assertEqual(env.calls[0], ("pwd", {}))
+                cmd = env.calls[1][0].split("set +e; ", 1)[1].split(" > ", 1)[0]
+                argv = shlex.split(cmd)
+                self.assertEqual(argv[argv.index("--workdir") + 1], expected)
+
+    async def test_allow_paths_and_review_options(self):
+        argv = await self.run_agent(allow_paths=["/output", "/data"], review=True)
+        allowed = [argv[i + 1] for i, a in enumerate(argv) if a == "--allow-path"]
+        self.assertEqual(allowed, ["/output", "/data"])
+        self.assertEqual(argv[argv.index("--review") + 1], "on")
+
+        for bad in (["relative"], ["/"], ["/logs"], ["/logs/sub"], ["/tests"], ["/tests/sub"]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                RofOptions(runtime_dir=Path("/tmp"), allow_paths=bad)
+
+        for conflict in (
+            {"review": True, "self_verify": True},
+            {"review": True, "completion_check": "pytest"},
+            {"review": True, "history_read": True},
+        ):
+            with self.subTest(conflict=conflict), self.assertRaises(ValueError):
+                RofOptions(runtime_dir=Path("/tmp"), **conflict)
 
     def test_zero_numeric_values_are_rejected_by_pydantic(self):
         for name in (
@@ -249,14 +331,14 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_uncapped_tokens_usd_budget_and_omitted_max_tokens(self):
         default = await self.run_agent()
-        self.assertNotIn("--budget-spend-cents", default)
-        self.assertEqual(default[default.index("--budget-tokens") + 1], "300000")
-        self.assertEqual(default[default.index("--max-tokens") + 1], "8000")
+        self.assertEqual(default[default.index("--budget-tokens") + 1], "0")
+        self.assertEqual(default[default.index("--budget-spend-cents") + 1], "200")
+        self.assertEqual(default[default.index("--max-tokens") + 1], "0")
 
-        argv = await self.run_agent(budget_tokens=0, budget_usd=1.25, max_tokens=0)
-        self.assertEqual(argv[argv.index("--budget-tokens") + 1], "0")
-        self.assertEqual(argv[argv.index("--budget-spend-cents") + 1], "125")
-        self.assertEqual(argv[argv.index("--max-tokens") + 1], "0")
+        argv = await self.run_agent(budget_tokens=300000, budget_usd=None, max_tokens=8000)
+        self.assertNotIn("--budget-spend-cents", argv)
+        self.assertEqual(argv[argv.index("--budget-tokens") + 1], "300000")
+        self.assertEqual(argv[argv.index("--max-tokens") + 1], "8000")
 
         omitted = await self.run_agent(budget_usd=0.0, max_tokens=None)
         self.assertEqual(omitted[omitted.index("--budget-spend-cents") + 1], "0")
@@ -273,23 +355,23 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_output_and_rollback_scope_reach_argv_only_when_set(self):
         default = await self.run_agent()
-        self.assertNotIn("--exec-output", default)
-        self.assertNotIn("--rollback-scope", default)
-        self.assertNotIn("--budget-wallclock-secs", default)
+        self.assertEqual(default[default.index("--exec-output") + 1], "head-tail")
+        self.assertEqual(default[default.index("--rollback-scope") + 1], "errors")
+        self.assertEqual(default[default.index("--budget-wallclock-secs") + 1], "7200")
+        self.assertEqual(default[default.index("--stream") + 1], "on")
         self.assertNotIn("--self-verify", default)
-        self.assertNotIn("--stream", default)
         argv = await self.run_agent(
-            exec_output="head-tail",
-            rollback_scope="errors",
-            budget_wallclock_secs=7200,
+            exec_output="legacy",
+            rollback_scope="all",
+            budget_wallclock_secs=None,
             self_verify=True,
-            stream=True,
+            stream=False,
         )
-        self.assertEqual(argv[argv.index("--exec-output") + 1], "head-tail")
-        self.assertEqual(argv[argv.index("--rollback-scope") + 1], "errors")
-        self.assertEqual(argv[argv.index("--budget-wallclock-secs") + 1], "7200")
+        self.assertEqual(argv[argv.index("--exec-output") + 1], "legacy")
+        self.assertEqual(argv[argv.index("--rollback-scope") + 1], "all")
+        self.assertNotIn("--budget-wallclock-secs", argv)
         self.assertEqual(argv[argv.index("--self-verify") + 1], "on")
-        self.assertEqual(argv[argv.index("--stream") + 1], "on")
+        self.assertNotIn("--stream", argv)
         with self.assertRaises(ValueError):
             RofOptions(runtime_dir=Path("/tmp"), budget_wallclock_secs=0)
         with self.assertRaises(ValueError):
@@ -298,6 +380,25 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
                 self_verify=True,
                 completion_check="pytest",
             )
+
+    async def test_inherit_env_exec_timeout_and_same_action_cycles(self):
+        default = await self.run_agent()
+        self.assertEqual(default[default.index("--inherit-env") + 1], "on")
+        self.assertEqual(default[default.index("--exec-timeout-secs") + 1], "600")
+        self.assertEqual(default[default.index("--same-action-cycles") + 1], "10")
+
+        argv = await self.run_agent(
+            inherit_env=False,
+            exec_timeout_secs=900,
+            same_action_cycles=0,
+        )
+        self.assertNotIn("--inherit-env", argv)
+        self.assertEqual(argv[argv.index("--exec-timeout-secs") + 1], "900")
+        self.assertEqual(argv[argv.index("--same-action-cycles") + 1], "0")
+
+        for bad in ({"exec_timeout_secs": 0}, {"same_action_cycles": -1}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                RofOptions(runtime_dir=Path("/tmp"), **bad)
 
     async def test_only_graded_exit_codes_pass(self):
         for code in (0, 3, 8):

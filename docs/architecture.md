@@ -14,8 +14,12 @@ The WAL retention pilot produced one clean pass on one selected task; a React
 retention artifact also received reward 1 during an interrupted attempt whose
 provider accounting was incomplete. Neither establishes general capability
 improvement, and the other experimental tool mechanisms remain unmeasured on
-benchmark tasks and opt-in. Review/repair uses fresh contexts, read-only
-reviewer tools, separate excluded WALs and the same cumulative budget/deadline.
+benchmark tasks and opt-in. Review/repair (`--review on`) runs an adversarial
+fresh-context review (`view`/`search`/`exec`, `16`-call cap, `32K` patch
+preview, fenced/raw JSON parser, post-review `tree.reset_to` to clean any
+reviewer `exec` side effects) in `.rof-review.jsonl`, then continues with warm
+repair inside the primary `LoopState` (preserving prefix cache and appending to
+the primary WAL).
 Procedure files load from frozen, hashed bytes and are selected against the
 original task; offline distillation and two-candidate helpers live in `tools/`.
 
@@ -70,15 +74,22 @@ implementation remain in git history (through `41393ae`).
 The current benchmark path.
 
 - Uploads the frozen runtime bundle and runs `rof run` inside the task container
-  with `/app` as workdir and the task instruction as `--goal`, verbatim: no
-  `GOAL_TAIL`, no `/app` rewrite (eval-only). Always passes `--exec-policy any`,
-  `--steer off`, `--streak-steer off`, `--keep-thinking`,
-  `--allow-dirty-workdir`.
-- Budget defaults 300,000 tokens, 60 steps, 120 actions, `--max-tokens 8000`;
-  the TB 4.1 pilot overrode them to 1,200,000 / 120 / 240
-  (`current-benchmark-pilot.md`), so a default adapter run does not reproduce
-  the pilot. Any budget flag sets ROF's own wall to 3,600 s, below the task's
-  native agent allowance.
+  with `--workdir` (`auto` default probes container `pwd` and falls back to
+  `/app`) and the task instruction as `--goal`, verbatim: no `GOAL_TAIL`, no
+  `/app` rewrite (eval-only). Always passes `--exec-policy any`, `--steer off`,
+  `--streak-steer off`, `--keep-thinking`, `--allow-dirty-workdir`,
+  `--workflow` (default `minimal`), `--exec-output` (default `head-tail`),
+  `--rollback-scope` (default `errors`), `--exec-timeout-secs` (default `600`),
+  `--same-action-cycles` (default `10`), `--inherit-env on` (when
+  `inherit_env=True`), and `allow_paths` (`["/workspace", "/output", "/data"]`)
+  forwarding repeatable `--allow-path DIR` (forbidding `/`, `/logs`, `/tests`);
+  opt-in `review` forwards `--review on`.
+- Discovery defaults: `--budget-tokens 0` (uncapped), `--budget-steps 400`,
+  `--budget-actions 800`, `--budget-spend-cents 200` (`$2.00` PEAK upper bound),
+  `--budget-wallclock-secs 7200`, `--max-tokens 0` (omitted on wire),
+  `--observation-keep 1000`, `--thinking-keep 1000`, `--stream on`. Historical
+  TB 4.1 option-screen / pilot recipes must pass explicit overrides when
+  reproducing older arms.
 - WAL at `/logs/agent/rof/.rof-events.jsonl`, outside the workdir; stdout (the
   patch) is discarded — Harbor grades container state.
 - Only rof exit codes 0, 3 and 8 are graded trials; any other code (or a missing
@@ -88,8 +99,6 @@ The current benchmark path.
   matching `rof eval`. `cost_usd` uses the PEAK price book, an upper bound.
 - `version()` is `runtime-bundle-<first 16 hex of the rof binary's SHA-256>`
   (`runtime-bundle` alone if the binary is unreadable).
-  Opt-in `exec_output` / `rollback_scope` map to `--exec-output` /
-  `--rollback-scope`.
 
 ### Agent tree (`crates/rof/src/agents.rs`, `--agents FILE`)
 
@@ -121,11 +130,11 @@ declares roles (tools, optional prompt, token/step budget), limits (`max_depth`,
   with `--steer on`; `steer` defaults off on `rof run` and `rof eval`, the
   Harbor adapter forces it off (only `RunConfig::default()`, used by library
   tests, has it on). Any failed call in a tool batch (denial, invalid args, tool
-  error, non-zero exit) rolls the whole batch back and queues the rollback
-  notice; calls after the failing one still run first. `--rollback-scope
-  errors` (off by default, unmeasured) exempts calls that ran to completion and
-  reported failure, and skips rollback and notice when the batch changed no
-  file. `RunConfig` carries goal/model/context/max-tokens/incentives/proof-cmd,
+  error, non-zero exit) rolls the whole batch back and queues `ROLLBACK_NOTICE`
+  only when the workspace actually changed (`!diff.changed.is_empty()`); calls
+  after the failing one still run first. `--rollback-scope errors` (off by
+  default, unmeasured) additionally exempts calls that ran to completion and
+  reported failure (`non-zero` exit, `FAIL`). `RunConfig` carries goal/model/context/max-tokens/incentives/proof-cmd,
   the fold knobs (`thinking_keep`, `collapse_hysteresis`) and the WAL path; the
   loop never reads process env. `--streak-steer` opts in to the unvalidated
   six-read directive, recording crossings for control and treatment.
@@ -134,20 +143,26 @@ declares roles (tools, optional prompt, token/step budget), limits (`max_depth`,
 - `tools-std` — policy-gated `view/search/edit/write/exec/test`. `exec` splits
   with POSIX quoting (no shell) and appends `[exit N]` to a non-zero exit, since
   `success` is not shown to the model; the marker is added before the
-  8,000-character head cut, so long output loses it, archived exec
-  (`--archive-output on`) never adds it, and archived `test` output is not
-  condensed. Children get a cleared environment (nine names plus `--pass-env`).
-  `--exec-output head-tail` (off by default, unmeasured) puts `[exit N]` first,
-  keeps head and tail around an omission marker within the 8,000 characters, and
-  returns partial output on a 300 s timeout. Under `--exec-policy any` the exec
-  and test descriptions no longer say "allowlisted". The path policy checks
-  containment and requested/resolved paths against secrets globs, including
-  recursive search descendants, and resolves a leading `/app/` to the tool root.
+  `32,000`-character head cut (`OUT_CAP = 32_000`, `VIEW_CAP = 32_768`), so very
+  long output loses it, archived exec (`--archive-output on`) never adds it, and
+  archived `test` output is not condensed. Children get a cleared environment
+  by default (nine names plus `--pass-env`) or inherit process env minus secret
+  keys under `--inherit-env on`, and use `Policy.exec_timeout` (default `600 s`,
+  overridable via `--exec-timeout-secs N`). `--exec-output head-tail` (opt-in on
+  CLI, default in Harbor) puts `[exit N]` first, keeps head and tail around an
+  omission marker within `32,000` characters, and returns partial output on
+  timeout. Under `--exec-policy any` the exec and test descriptions no longer
+  say "allowlisted". The path policy checks containment and requested/resolved
+  paths against secrets globs, including recursive search descendants, resolves a
+  leading `/app/` to the tool root when unmatched by `root`/`extra_roots`, and
+  supports opt-in `--allow-path DIR` (`Policy.extra_roots`, default empty on CLI,
+  `["/workspace", "/output", "/data"]` in Harbor) for extra container paths under
+  the same containment, `.git` write-deny, and secrets-glob rules.
 
 | crate | contents |
 |---|---|
 | `tool-core` | tool vocabulary, registry gate, `ToolOutcome` (`success` carries the exit status; serde default false = fail-closed). |
-| `agent-budget` | step/action/token/spend caps, halts, `with_steps()` (warn clamp + refund re-derive); `config_for` presets per capability, run budgets resolve in `cli::budget_for`. |
+| `agent-budget` | step/action/token/spend caps, halts, `with_steps()` (warn clamp + refund re-derive); `config_for` presets per capability, run budgets resolve in `cli::budget_for` (incl. `--same-action-cycles N`). |
 | `snapshot` | git-overlay tree: baselines, rollbacks, bounded evidence patch, unbounded `patch_since_start_full()` deliverable. |
 | `provider-core` / `provider-openai` | `LlmClient` trait + OpenAI-compatible client. Separate retry bounds: cold-start 503 retries use eight attempts, ordinary retryable errors five, and the truncation output-token ladder its own bounded escalation (`provider-openai/src/retry.rs`). |
 | `agent-event` / `agent-log` | live event vocabulary (11 variants; pinned in `exit.rs::NAMES`); durable JSONL log. |

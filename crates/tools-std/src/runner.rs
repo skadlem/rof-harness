@@ -130,6 +130,14 @@ pub(crate) fn spawn_argv(policy: &Policy, argv: &[String]) -> Vec<String> {
     }
 }
 
+fn is_secret_env(name: &str, redacted: &[String]) -> bool {
+    // Malformed names would panic `Command::env`; key-shaped and redacted names
+    // never forward even when `inherit_env` or `pass_env` is enabled.
+    name.bytes().any(|b| b == b'=' || b == b'\0')
+        || name.ends_with("API_KEY")
+        || redacted.iter().any(|r| r == name)
+}
+
 fn spawn_allowed(
     policy: &Policy,
     argv: &[String],
@@ -168,18 +176,26 @@ fn spawn_allowed(
         .env_clear()
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for name in PASS_ENV
-        .iter()
-        .map(|s| s.to_string())
-        .chain(policy.pass_env.iter().cloned())
-    {
-        // Malformed names would panic `Command::env`; key-shaped names are
-        // never forwarded even when an operator lists them in `pass_env`.
-        if name.bytes().any(|b| b == b'=' || b == b'\0') || name.ends_with("API_KEY") {
-            continue;
+    if policy.inherit_env {
+        for (k, v) in std::env::vars_os() {
+            let name = k.to_string_lossy();
+            if is_secret_env(&name, &policy.redacted_env) {
+                continue;
+            }
+            cmd.env(k, v);
         }
-        if let Some(v) = std::env::var_os(&name) {
-            cmd.env(&name, v);
+    } else {
+        for name in PASS_ENV
+            .iter()
+            .map(|s| s.to_string())
+            .chain(policy.pass_env.iter().cloned())
+        {
+            if is_secret_env(&name, &policy.redacted_env) {
+                continue;
+            }
+            if let Some(v) = std::env::var_os(&name) {
+                cmd.env(&name, v);
+            }
         }
     }
     #[cfg(unix)]

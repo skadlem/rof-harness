@@ -634,7 +634,7 @@ mod tests {
         let root = tmp_root();
         let text: String = (1..=100).map(|i| format!("line {i:03}\n")).collect();
         std::fs::write(root.join("f.txt"), &text).unwrap();
-        let many: String = (1..=1000).map(|i| format!("line {i:04}\n")).collect();
+        let many: String = (1..=4000).map(|i| format!("line {i:04}\n")).collect();
         std::fs::write(root.join("many.txt"), &many).unwrap();
         let r = reg(policy(&root));
         // max_bytes 40 = four 9-byte lines; the fifth does not fit.
@@ -663,7 +663,7 @@ mod tests {
             "line 005\nline 006\nline 007\nline 008\n[Showing lines 5-8 of 100. Use offset=9 to continue.]"
         );
         // OUT_CAP chars is the other half of the page bound (no max_bytes):
-        // 7999 chars = 800 nine-char rows plus separators, and the notice
+        // 31999 chars = 3200 nine-char rows plus separators, and the notice
         // counts from there.
         let many_page = run(&r, "view", json!({"path": "many.txt", "offset": 1}))
             .await
@@ -671,7 +671,7 @@ mod tests {
         assert!(
             many_page
                 .content
-                .contains("[Showing lines 1-800 of 1000. Use offset=801 to continue.]"),
+                .contains("[Showing lines 1-3200 of 4000. Use offset=3201 to continue.]"),
             "{}",
             &many_page.content[many_page.content.len().saturating_sub(120)..]
         );
@@ -757,7 +757,7 @@ mod tests {
         pol.allowed_prefixes.push("cat".to_string());
         let r = reg(Arc::new(pol));
         let line = format!("error: {} x\n", "a".repeat(120));
-        std::fs::write(root.join("big.txt"), line.repeat(100)).unwrap();
+        std::fs::write(root.join("big.txt"), line.repeat(300)).unwrap();
         let out = run(&r, "exec", json!({"cmd": "cat big.txt"}))
             .await
             .unwrap();
@@ -1148,6 +1148,68 @@ mod tests {
         std::env::remove_var("OPENAI_API_KEY");
     }
 
+    #[tokio::test]
+    async fn exec_inherit_env_forwards_container_vars_and_withholds_keys() {
+        std::env::set_var("TOOLS_STD_TEST_INHERIT", "yes");
+        std::env::set_var("TOOLS_STD_TEST_API_KEY", "secret-a");
+        std::env::set_var("TOOLS_STD_TEST_CUSTOM_KEY", "secret-b");
+        let root = tmp_root();
+        let mut pol = (*policy(&root)).clone();
+        pol.allowed_prefixes.push("printenv".to_string());
+        let strict_r = reg(Arc::new(pol.clone()));
+        let missing = run(
+            &strict_r,
+            "exec",
+            json!({"cmd": "printenv TOOLS_STD_TEST_INHERIT"}),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !missing.success,
+            "inherit_env=false keeps cleared environment"
+        );
+
+        pol.inherit_env = true;
+        pol.redacted_env = vec!["TOOLS_STD_TEST_CUSTOM_KEY".to_string()];
+        let r = reg(Arc::new(pol));
+        let ok = run(
+            &r,
+            "exec",
+            json!({"cmd": "printenv TOOLS_STD_TEST_INHERIT"}),
+        )
+        .await
+        .unwrap();
+        assert!(ok.success && ok.content.contains("yes"), "{}", ok.content);
+        for secret in ["TOOLS_STD_TEST_API_KEY", "TOOLS_STD_TEST_CUSTOM_KEY"] {
+            let denied = run(&r, "exec", json!({"cmd": format!("printenv {secret}")}))
+                .await
+                .unwrap();
+            assert!(!denied.success, "{secret} must remain withheld");
+            assert!(
+                !denied.content.contains("secret-"),
+                "{secret} leaked: {}",
+                denied.content
+            );
+        }
+        std::env::remove_var("TOOLS_STD_TEST_INHERIT");
+        std::env::remove_var("TOOLS_STD_TEST_API_KEY");
+        std::env::remove_var("TOOLS_STD_TEST_CUSTOM_KEY");
+    }
+
+    #[tokio::test]
+    async fn exec_respects_policy_exec_timeout() {
+        let root = tmp_root();
+        let pol = Policy {
+            allow_any_cmd: true,
+            exec_timeout: Duration::from_millis(100),
+            ..Policy::for_root(root)
+        };
+        let err = run(&reg(Arc::new(pol)), "exec", json!({"cmd": "sleep 2"}))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("timeout"), "{err}");
+    }
+
     #[test]
     fn split_cmd_honors_quotes() {
         assert_eq!(split_cmd("ls -la"), vec!["ls", "-la"]);
@@ -1189,7 +1251,7 @@ mod tests {
     async fn head_tail_output_puts_status_first_and_keeps_the_tail() {
         let root = tmp_root();
         let r = reg(head_tail_any(&root));
-        let cmd = r#"python3 -c "import sys; print('H'*9000); print('END'); sys.exit(3)""#;
+        let cmd = r#"python3 -c "import sys; print('H'*35000); print('END'); sys.exit(3)""#;
         let out = run(&r, "exec", json!({ "cmd": cmd })).await.unwrap();
         assert!(
             out.content.starts_with("[exit 3]\nHHH"),
@@ -1198,7 +1260,7 @@ mod tests {
         );
         assert!(out.content.contains("...[omitted]..."));
         assert!(out.content.trim_end().ends_with("END"), "tail kept");
-        assert!(out.content.chars().count() <= 8_000 && out.truncated);
+        assert!(out.content.chars().count() <= OUT_CAP && out.truncated);
         // Legacy shape is unchanged: head kept, marker lost past the cut.
         let legacy = run(&reg(policy(&root)), "exec", json!({ "cmd": "false" }))
             .await
@@ -1530,9 +1592,32 @@ mod tests {
         std::fs::write(&file, "before\n").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
         let p = policy(&root);
-        let mut reg = Registry::new(Arc::new(GrantGate::new(std::collections::HashMap::from([
-            ("agent".to_string(), vec!["multi_edit".to_string()]),
-        ]))));
+        let reg = multi_edit_reg(p);
+        let out = run(
+            &reg,
+            "multi_edit",
+            json!({"edits": [{"path": "ro.txt", "search": "before", "replace": "after"}]}),
+        )
+        .await
+        .unwrap();
+        assert!(out.success, "{}", out.content);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "after\n");
+    }
+
+    // --- extra roots: paths the operator opened outside the workspace ---
+
+    /// Same strict policy, plus the operator's out-of-workspace roots.
+    fn policy_with_extras(root: &Path, extra: &[&Path]) -> Arc<Policy> {
+        let mut p = (*policy(root)).clone();
+        p.extra_roots = extra.iter().map(|e| e.to_path_buf()).collect();
+        Arc::new(p)
+    }
+
+    fn multi_edit_reg(p: Arc<Policy>) -> Registry {
+        let mut reg = Registry::new(Arc::new(GrantGate::new(HashMap::from([(
+            "agent".to_string(),
+            vec!["multi_edit".to_string()],
+        )]))));
         for t in experimental_tools(
             p,
             ExperimentalToolsConfig {
@@ -1544,14 +1629,182 @@ mod tests {
         {
             reg.register(t);
         }
-        let out = run(
-            &reg,
-            "multi_edit",
-            json!({"edits": [{"path": "ro.txt", "search": "before", "replace": "after"}]}),
+        reg
+    }
+
+    #[test]
+    fn extra_root_beats_the_app_alias_on_the_longest_match() {
+        let outer = tmp_root();
+        let root = outer.join("workspace");
+        let app = outer.join("app");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&app).unwrap();
+        let p = policy_with_extras(&root, &[&app]);
+        let target = app.join("foo.txt").to_string_lossy().into_owned();
+        // `<tmp>/app` is a real extra root, so the absolute path stays there
+        // instead of being remapped onto the workspace by the `/app/` alias.
+        assert_eq!(p.resolve_path(&target, false).unwrap(), app.join("foo.txt"));
+        assert_eq!(
+            p.match_root(&target).unwrap(),
+            (app.clone(), "foo.txt".into())
+        );
+        // The bare `/app/...` alias still means the workspace.
+        assert_eq!(
+            p.resolve_path("/app/foo.txt", false).unwrap(),
+            root.join("foo.txt")
+        );
+        // Relative paths stay in the workspace.
+        assert_eq!(
+            p.resolve_path("foo.txt", false).unwrap(),
+            root.join("foo.txt")
+        );
+        // Unlisted, the very same absolute path is denied.
+        assert!(matches!(
+            policy(&root).resolve_path(&target, false),
+            Err(ToolPathError::Denied(_))
+        ));
+    }
+
+    #[test]
+    fn extra_root_denies_escapes_secrets_and_git_writes() {
+        let outer = tmp_root();
+        let root = outer.join("workspace");
+        let out = outer.join("output");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(out.join(".git")).unwrap();
+        std::fs::create_dir_all(out.join("sub")).unwrap();
+        std::fs::create_dir_all(outer.join("outside")).unwrap();
+        std::fs::write(out.join(".git/HEAD"), "ref\n").unwrap();
+        std::fs::write(out.join(".env"), "SECRET=1").unwrap();
+        std::os::unix::fs::symlink(outer.join("outside"), out.join("link")).unwrap();
+        let p = policy_with_extras(&root, &[&out]);
+        for bad in [
+            out.join("../evil.txt"),
+            out.join("link/tunneled.txt"),
+            out.join(".git/HEAD"),
+            out.join(".env"),
+            out.join("sub/.env"),
+        ] {
+            let bad = bad.to_string_lossy().into_owned();
+            assert!(
+                matches!(p.resolve_path(&bad, true), Err(ToolPathError::Denied(_))),
+                "{bad} write must be denied"
+            );
+        }
+        assert!(!outer.join("evil.txt").exists());
+        // Reads keep the same rules: secrets denied, `.git` traversal allowed,
+        // a symlink out of the extra root denied.
+        for (p, allowed) in [
+            (out.join(".env"), false),
+            (out.join(".git/HEAD"), true),
+            (out.join("link/x"), false),
+        ] {
+            let p = p.to_string_lossy().into_owned();
+            assert_eq!(
+                policy_with_extras(&root, &[&out])
+                    .resolve_path(&p, false)
+                    .is_ok(),
+                allowed,
+                "{p} read"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn extra_root_write_mints_the_missing_root_and_parents() {
+        let outer = tmp_root();
+        let root = outer.join("workspace");
+        let out = outer.join("output");
+        std::fs::create_dir_all(&root).unwrap();
+        let r = reg(policy_with_extras(&root, &[&out]));
+        let target = out
+            .join("nested/deep/plan.json")
+            .to_string_lossy()
+            .into_owned();
+        run(&r, "write", json!({"path": target, "content": "plan\n"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(out.join("nested/deep/plan.json")).unwrap(),
+            "plan\n"
+        );
+        assert!(!root.join("nested").exists(), "extra root leaked into root");
+    }
+
+    #[tokio::test]
+    async fn extra_root_view_edit_search_and_multi_edit_work() {
+        let outer = tmp_root();
+        let root = outer.join("workspace");
+        let out = outer.join("output");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        let file = out.join("notes.txt");
+        std::fs::write(&file, "needle old\n").unwrap();
+        let target = file.to_string_lossy().into_owned();
+        let r = reg(policy_with_extras(&root, &[&out]));
+        let view = run(&r, "view", json!({"path": target})).await.unwrap();
+        assert!(view.content.contains("needle old"), "{}", view.content);
+        let edit = run(
+            &r,
+            "edit",
+            json!({"path": target, "search": "old", "replace": "new"}),
         )
         .await
         .unwrap();
-        assert!(out.success, "{}", out.content);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "after\n");
+        assert!(edit.success, "{}", edit.content);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "needle new\n");
+        // Search is anchored at the extra root: hits are relative to it and
+        // the workspace is not walked.
+        let base = out.to_string_lossy().into_owned();
+        let found = run(&r, "search", json!({"path": base, "pattern": "needle"}))
+            .await
+            .unwrap();
+        assert!(found.content.contains("notes.txt:1:"), "{}", found.content);
+        let m = multi_edit_reg(policy_with_extras(&root, &[&out]));
+        let patched = run(
+            &m,
+            "multi_edit",
+            json!({"edits": [{"path": target, "search": "new", "replace": "done"}]}),
+        )
+        .await
+        .unwrap();
+        assert!(patched.success, "{}", patched.content);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "needle done\n");
+    }
+
+    #[tokio::test]
+    async fn extra_root_paths_denied_when_not_listed() {
+        let outer = tmp_root();
+        let root = outer.join("workspace");
+        let out = outer.join("output");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        let file = out.join("notes.txt");
+        std::fs::write(&file, "needle\n").unwrap();
+        let target = file.to_string_lossy().into_owned();
+        let base = out.to_string_lossy().into_owned();
+        let r = reg(policy(&root));
+        for (tool, args) in [
+            ("view", json!({"path": target.clone()})),
+            ("write", json!({"path": target.clone(), "content": "x"})),
+            (
+                "edit",
+                json!({"path": target.clone(), "search": "needle", "replace": "x"}),
+            ),
+            ("search", json!({"path": base, "pattern": "needle"})),
+        ] {
+            let err = run(&r, tool, args).await.unwrap_err();
+            assert!(err.contains("denied"), "{tool}: {err}");
+        }
+        let m = multi_edit_reg(policy(&root));
+        let err = run(
+            &m,
+            "multi_edit",
+            json!({"edits": [{"path": target, "search": "needle", "replace": "x"}]}),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("denied"), "multi_edit: {err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "needle\n");
     }
 }

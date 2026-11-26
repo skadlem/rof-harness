@@ -1084,7 +1084,13 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
             });
         }
         if dispatched && result.is_error && (!self.cfg.preserve_failed_checks || !completed) {
-            self.rollback_tree(true).await?;
+            let tree = self.tree.clone();
+            let has_changes = blocking(move || tree.diff().map(|d| !d.changed.is_empty()))
+                .await
+                .unwrap_or(true);
+            if has_changes {
+                self.rollback_tree(true).await?;
+            }
         }
         if self.cancel.is_cancelled() || self.state.stop_hard {
             return Err(Outcome::Cancelled);
@@ -1349,7 +1355,7 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
             },
             on_mismatch: "roll back the batch; keep only proven hunks".to_owned(),
         };
-        let hunks = {
+        let (hunks, has_changes) = {
             let wall = self.state.budget.config().max_wallclock;
             if self.cfg.proof_cmd.is_some()
                 && !batch_failed
@@ -1371,8 +1377,11 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
                 None => batch_hunks(self.tree.clone(), !batch_failed && !check_failed).await,
             };
             match probe {
-                Ok(h) if check_failed => h.into_iter().map(|(hunk, _)| (hunk, false)).collect(),
-                Ok(h) => h,
+                Ok((h, has_changes)) if check_failed => (
+                    h.into_iter().map(|(hunk, _)| (hunk, false)).collect(),
+                    has_changes,
+                ),
+                Ok(ok) => ok,
                 Err(e) if e == "proof wallclock deadline exceeded" => {
                     return Err(Outcome::Halted("wallclock".into()));
                 }
@@ -1386,9 +1395,9 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
         };
         // Batch scope: only the failed batch rolls back; the
         // baseline already committed the proven prefix.
-        // Errors-only scope: a failed batch that changed no file has nothing
-        // to revert, so it gets neither a rollback nor the notice.
-        if batch_failed && !(self.cfg.rollback_errors_only && hunks.is_empty()) {
+        // Zero-change suppression: a failed batch that changed no file has
+        // nothing to revert, so it gets neither a rollback nor the notice.
+        if batch_failed && has_changes {
             // Pre-effect record: the rollback destroys the batch's successful
             // edits, so the notice is durable before the tree moves.
             self.rollback_tree(true).await?;

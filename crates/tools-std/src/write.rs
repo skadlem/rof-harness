@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome, TOOL_WRITE};
 
 use crate::common::{parse_args, path_err, EDIT_FILE_CAP, EDIT_REPLACE_CAP};
-use crate::policy::{resolve_under, strip_app_alias, symlink_safe, Policy, ToolPathError};
+use crate::policy::{symlink_safe, Policy, ToolPathError};
 
 pub struct WriteTool {
     policy: Arc<Policy>,
@@ -34,29 +34,33 @@ fn write_schema() -> Value {
 
 /// Create missing parents one level at a time, re-jailing each level before
 /// descending: `create_dir_all` would happily mkdir through a symlink that
-/// points out of the root.
-fn create_parent_dirs(root: &Path, path: &str) -> Result<(), ToolError> {
-    let mut cur = root.to_path_buf();
-    for c in Path::new(strip_app_alias(path))
-        .parent()
-        .unwrap_or(Path::new(""))
-        .components()
-    {
+/// points out of the root. An `extra_root` may not exist yet (`/output`
+/// before its first write): it is host-selected, not path text, so it is
+/// created wholesale.
+fn create_parent_dirs(policy: &Policy, matched_root: &Path, rel: &Path) -> Result<(), ToolError> {
+    if matched_root != policy.root && matched_root.symlink_metadata().is_err() {
+        std::fs::create_dir_all(matched_root).map_err(|e| {
+            ToolError::Failed(format!("cannot create {}: {e}", matched_root.display()))
+        })?;
+    }
+    let mut cur = matched_root.to_path_buf();
+    for c in rel.parent().unwrap_or(Path::new("")).components() {
         cur.push(c);
         if cur.symlink_metadata().is_err() {
             std::fs::create_dir(&cur)
                 .map_err(|e| ToolError::Failed(format!("cannot create {}: {e}", cur.display())))?;
         }
-        symlink_safe(root, &cur, true).map_err(path_err)?;
+        symlink_safe(matched_root, &cur, true).map_err(path_err)?;
     }
     Ok(())
 }
 
 fn resolve_for_write(policy: &Policy, path: &str) -> Result<PathBuf, ToolError> {
-    match resolve_under(&policy.root, path, true, &policy.denied_globs) {
+    match policy.resolve_path(path, true) {
         Err(ToolPathError::MissingParent(_)) => {
-            create_parent_dirs(&policy.root, path)?;
-            resolve_under(&policy.root, path, true, &policy.denied_globs).map_err(path_err)
+            let (matched_root, rel) = policy.match_root(path).map_err(path_err)?;
+            create_parent_dirs(policy, &matched_root, &rel)?;
+            policy.resolve_path(path, true).map_err(path_err)
         }
         other => other.map_err(path_err),
     }

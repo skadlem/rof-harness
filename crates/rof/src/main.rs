@@ -69,16 +69,23 @@ impl agent_loop::BetsHook for Gate {
 /// withheld at spawn (the runner drops them), so listing a var forwards it
 /// to `exec`/`test` children without ever leaking the provider key.
 fn policy_for(args: &Args) -> tools_std::Policy {
-    tools_std::Policy {
+    let mut pol = tools_std::Policy {
         // --allow-cmd entries are binary prefixes (no shell: `&&`/`|` are
         // literal args, so exact-string matching would allow nothing useful).
         allowed_prefixes: args.allow_cmd.clone(),
+        extra_roots: args.allow_paths.clone(),
         pass_env: args.pass_env.clone(),
+        inherit_env: args.inherit_env,
+        redacted_env: vec![args.api_key_env.clone()],
         allow_any_cmd: args.exec_policy == tools_std::ExecPolicy::Any,
         exec_wrap: args.exec_wrap.clone(),
         head_tail_output: args.head_tail_output,
         ..tools_std::Policy::for_root(args.workdir.clone())
+    };
+    if let Some(secs) = args.exec_timeout_secs {
+        pol.exec_timeout = std::time::Duration::from_secs(secs);
     }
+    pol
 }
 
 fn output_archive_dir(workdir: &Path) -> std::io::Result<std::path::PathBuf> {
@@ -219,8 +226,8 @@ impl<P: LlmClient> LlmClient for StreamPrint<'_, P> {
     }
 }
 
-fn parse_review_finding(text: &str) -> Option<(bool, String, String)> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+fn validate_review_finding(raw: &str) -> Option<(bool, String, String)> {
+    let value: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
     let object = value.as_object()?;
     if object.len() != 3 {
         return None;
@@ -234,7 +241,71 @@ fn parse_review_finding(text: &str) -> Option<(bool, String, String)> {
     Some((defect, evidence.into(), reproduction.into()))
 }
 
-const REVIEW_PATCH_CHARS: usize = 12_000;
+fn balanced_json_end(s: &str, start: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escaped = false;
+    for (rel, ch) in s[start..].char_indices() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start + rel);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn parse_review_finding(text: &str) -> Option<(bool, String, String)> {
+    if let Some(found) = validate_review_finding(text) {
+        return Some(found);
+    }
+    let mut in_fence = false;
+    let mut block = String::new();
+    let mut fenced_match = None;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            if in_fence {
+                if let Some(found) = validate_review_finding(&block) {
+                    fenced_match = Some(found);
+                }
+                block.clear();
+                in_fence = false;
+            } else {
+                block.clear();
+                in_fence = true;
+            }
+        } else if in_fence {
+            block.push_str(line);
+            block.push('\n');
+        }
+    }
+    if fenced_match.is_some() {
+        return fenced_match;
+    }
+    text.match_indices('{').rev().find_map(|(start, _)| {
+        let end = balanced_json_end(text, start)?;
+        validate_review_finding(&text[start..=end])
+    })
+}
+
+const REVIEW_PATCH_CHARS: usize = 32_000;
+const REVIEW_MAX_CALLS: usize = 16;
 
 fn bounded_review_patch(patch: &str) -> String {
     let mut chars = patch.chars();
@@ -270,7 +341,8 @@ fn review_registry(policy: Arc<tools_std::Policy>) -> tool_core::Registry {
     registry_from(
         vec![
             Arc::new(tools_std::view_tool(policy.clone())),
-            Arc::new(tools_std::search_tool(policy)),
+            Arc::new(tools_std::search_tool(policy.clone())),
+            Arc::new(tools_std::exec_tool(policy)),
         ],
         &[],
     )
@@ -514,9 +586,11 @@ async fn run_review_stage<P: LlmClient>(
     tree: &TreeService,
     primary_outcome: Outcome,
 ) -> Outcome {
+    let _ = tree.baseline();
+    let pre_review_head = tree.head().ok();
     let patch_before_review = tree.patch_since_start_full().unwrap_or_default();
     let review_prompt = format!(
-        "Fresh-context review. Original task:\n{}\n\nCurrent full patch:\n{}\n\nUse only the available view/search tools to inspect the current workspace and patch. Look for a concrete defect and a reproducible way to show it. Do not edit files or run a hidden verifier. Return exactly one JSON object: {{\"defect\":boolean,\"evidence\":string,\"reproduction\":string}}. Both strings must be non-empty; if no concrete defect is supported, explain what you inspected and set reproduction to \"none found\".",
+        "Fresh-context adversarial review. Original task:\n{}\n\nCurrent full patch:\n{}\n\nIndependently check every requirement, constraint, numeric bound, and output path in the original task against the actual workspace and deliverables. Use view, search, and read-only exec checks (e.g. `python3 -c` or `/tmp` scripts only; never modify workspace files or run any hidden verifier). Return exactly one JSON object: {{\"defect\":boolean,\"evidence\":string,\"reproduction\":string}}. Both strings must be non-empty; if you find a defect, name the most critical reproducible failure; if every requirement passes, explain what you verified and set reproduction to \"none found\".",
         args.goal,
         bounded_review_patch(&patch_before_review),
     );
@@ -524,7 +598,7 @@ async fn run_review_stage<P: LlmClient>(
     let capped_provider = CappedProvider {
         inner: provider,
         calls: std::sync::atomic::AtomicUsize::new(0),
-        max: 2,
+        max: REVIEW_MAX_CALLS,
     };
     let review_outcome = run_fresh_phase(
         &capped_provider,
@@ -538,6 +612,9 @@ async fn run_review_stage<P: LlmClient>(
         review_prompt,
     )
     .await;
+    if let Some(rev) = &pre_review_head {
+        let _ = tree.reset_to(rev);
+    }
     let finding = if matches!(review_outcome, Outcome::Done) {
         latest_assistant_text(emitter).and_then(|text| parse_review_finding(&text))
     } else {
@@ -551,19 +628,23 @@ async fn run_review_stage<P: LlmClient>(
                 &format!("evidence: {evidence}; reproduction: {reproduction}"),
             );
             let repair_input = format!(
-                "Continue the original task: {}\n\nA fresh read-only review found a concrete possible defect. Evidence: {}\nReproduction: {}\n\nInspect, reproduce with available tools when feasible, and repair the defect. Then run the relevant checks and report completion.",
+                "Continue the original task: {}\n\nAn adversarial review found a concrete defect.\nEvidence: {}\nReproduction: {}\n\nInspect, reproduce with available tools, repair the defect in the workspace deliverables, re-verify every task requirement, and reply with your final summary.",
                 args.goal, evidence, reproduction,
             );
-            let repaired = run_fresh_phase(
-                provider,
-                args,
-                reg,
+            state.reset_for_input();
+            let repaired = agent_loop::run(
                 state,
-                emitter,
-                bets_hook,
+                Run {
+                    provider,
+                    registry: reg,
+                    agent: "agent",
+                    workdir: &args.workdir,
+                    emitter,
+                    bets: bets_hook,
+                    cfg: run_config(args),
+                },
+                vec![Input::User(repair_input)],
                 cancel,
-                "repair",
-                repair_input,
             )
             .await;
             (repaired, false)
@@ -875,6 +956,7 @@ async fn main() {
 mod tests {
     use super::*;
     use fixtures::{args_for, edit_resp, text_resp, tmp, tool_resp, write_resp, ScriptClient};
+    use std::path::PathBuf;
 
     #[test]
     fn review_finding_requires_structured_evidence_and_reproduction() {
@@ -889,6 +971,22 @@ mod tests {
                 r#"{"defect":false,"evidence":"reviewed diff","reproduction":"none found"}"#
             ),
             Some((false, "reviewed diff".into(), "none found".into()))
+        );
+        assert_eq!(
+            parse_review_finding(
+                "Analysis:\n```json\n{\"defect\":true,\"evidence\":\"bad bound\",\"reproduction\":\"python3 -c 'assert False'\"}\n```\nDone."
+            ),
+            Some((
+                true,
+                "bad bound".into(),
+                "python3 -c 'assert False'".into()
+            ))
+        );
+        assert_eq!(
+            parse_review_finding(
+                "Checked {braces} and \"quoted: {\"defect\":true,\"evidence\":\"nested {x}\",\"reproduction\":\"run check\"}"
+            ),
+            Some((true, "nested {x}".into(), "run check".into()))
         );
         assert!(
             parse_review_finding(r#"{"defect":true,"evidence":"","reproduction":"run x"}"#)
@@ -927,19 +1025,33 @@ mod tests {
     }
 
     #[test]
-    fn pass_env_flag_reaches_policy() {
+    fn pass_env_and_allow_path_flags_reach_policy() {
         let mut a = args_for(Path::new("/tmp/w"), None);
+        let default_pol = policy_for(&a);
         assert!(
-            policy_for(&a).pass_env.is_empty(),
-            "absent flag forwards nothing extra"
+            default_pol.pass_env.is_empty()
+                && default_pol.extra_roots.is_empty()
+                && !default_pol.inherit_env
+                && default_pol.redacted_env == vec!["OPENAI_API_KEY".to_string()]
+                && default_pol.exec_timeout == std::time::Duration::from_secs(600),
+            "absent flags forward nothing extra"
         );
         a.pass_env = vec!["FOO".into(), "BAR".into()];
+        a.allow_paths = vec![PathBuf::from("/output"), PathBuf::from("/data")];
+        a.inherit_env = true;
+        a.exec_timeout_secs = Some(900);
+        a.api_key_env = "GO_KEY".into();
+        let pol = policy_for(&a);
+        assert_eq!(pol.pass_env, vec!["FOO".to_string(), "BAR".to_string()]);
         assert_eq!(
-            policy_for(&a).pass_env,
-            vec!["FOO".to_string(), "BAR".to_string()]
+            pol.extra_roots,
+            vec![PathBuf::from("/output"), PathBuf::from("/data")]
         );
+        assert!(pol.inherit_env);
+        assert_eq!(pol.redacted_env, vec!["GO_KEY".to_string()]);
+        assert_eq!(pol.exec_timeout, std::time::Duration::from_secs(900));
         assert_eq!(
-            policy_for(&a).root,
+            pol.root,
             Path::new("/tmp/w"),
             "policy root still the workdir"
         );
@@ -1428,7 +1540,7 @@ done"#;
     }
 
     #[tokio::test]
-    async fn review_finding_gets_one_fresh_repair_with_cumulative_usage_and_wals() {
+    async fn review_finding_gets_one_warm_repair_preserving_history_and_primary_wal() {
         let work = tmp();
         std::fs::write(work.join("note.txt"), "hello").unwrap();
         let mut args = args_for(&work, Some(8));
@@ -1476,28 +1588,104 @@ done"#;
             (5, 5)
         );
         assert!(work.join(".rof-review.jsonl").is_file());
-        assert!(work.join(".rof-repair.jsonl").is_file());
+        assert!(!work.join(".rof-repair.jsonl").exists());
+        let primary_wal = std::fs::read_to_string(work.join(".rof-events.jsonl")).unwrap();
+        assert!(
+            primary_wal.contains("An adversarial review found a concrete defect"),
+            "warm repair appends to primary WAL"
+        );
+        agent_log::read_log(&work.join(".rof-events.jsonl")).expect("primary WAL remains valid");
+        let seen = provider.seen.lock().unwrap();
+        // Requests: 0-1 primary, 2 review (fresh context), 3-4 warm repair (retains primary history).
+        assert_eq!(seen.len(), 5);
+        assert!(
+            seen[2].len() == 2
+                && !seen[2].iter().any(|m| m.role == "tool")
+                && seen[2].iter().any(|m| m.role == "user"
+                    && m.content.starts_with("Fresh-context adversarial review.")),
+            "review stays fresh context"
+        );
+        assert!(
+            seen[3]
+                .iter()
+                .any(|m| m.role == "user" && m.content == "update the note")
+                && seen[3]
+                    .iter()
+                    .any(|m| m.role == "tool" && m.content.contains("patched note.txt")),
+            "warm repair preserves primary history prefix for cache hits"
+        );
         let patch = result.patch.as_ref().unwrap();
         assert!(
             !patch.contains(".rof-review.jsonl"),
             "review WAL leaked into deliverable patch"
         );
+        let tracked = std::process::Command::new("git")
+            .args(["ls-files", "--", ".rof-review.jsonl"])
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        assert!(tracked.status.success());
         assert!(
-            !patch.contains(".rof-repair.jsonl"),
-            "repair WAL leaked into deliverable patch"
+            tracked.stdout.is_empty(),
+            ".rof-review.jsonl is tracked as a deliverable sidecar"
         );
-        for path in [".rof-review.jsonl", ".rof-repair.jsonl"] {
-            let tracked = std::process::Command::new("git")
-                .args(["ls-files", "--", path])
-                .current_dir(&work)
-                .output()
-                .unwrap();
-            assert!(tracked.status.success());
-            assert!(
-                tracked.stdout.is_empty(),
-                "{path} is tracked as a deliverable sidecar"
-            );
-        }
+        std::fs::remove_dir_all(work).unwrap();
+    }
+
+    #[tokio::test]
+    async fn review_supports_more_than_two_exec_steps_and_resets_stray_workspace_files() {
+        let work = tmp();
+        std::fs::write(work.join("note.txt"), "hello").unwrap();
+        let mut args = args_for(&work, Some(12));
+        args.review = true;
+        args.exec_policy = tools_std::ExecPolicy::Any;
+        args.incentives = agent_loop::IncentivesLevel::Contract;
+        let exec_call = |id: &str, cmd: &str| Response {
+            message: provider_core::AssistantMessage {
+                content: "checking".into(),
+                tool_calls: vec![provider_core::ToolCallRef {
+                    id: id.into(),
+                    name: "exec".into(),
+                    args: serde_json::json!({"cmd": cmd}),
+                }],
+                thinking: None,
+            },
+            stop: provider_core::StopReason::ToolUse,
+            usage: fixtures::usage(),
+            latency_ms: 0,
+            attempts: 1,
+            raw_stop_reason: None,
+            retry_usage: None,
+            usage_unknown: false,
+        };
+        let mut no_defect = text_resp();
+        no_defect.message.content =
+            "```json\n{\"defect\":false,\"evidence\":\"verified note.txt\",\"reproduction\":\"none found\"}\n```"
+                .into();
+        let provider = ScriptClient::new(vec![
+            edit_resp("note.txt", "hello", "bye"),
+            text_resp(),
+            exec_call("r1", "touch stray_probe.tmp"),
+            exec_call("r2", "cat note.txt"),
+            exec_call("r3", "rm -f /dev/null && cat note.txt"),
+            no_defect,
+        ]);
+        let result = execute(&provider, &args).await;
+        assert!(matches!(result.outcome, Outcome::Done));
+        assert!(result
+            .events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Error { error } if error.code == "review-no-defect")));
+        assert!(
+            !work.join("stray_probe.tmp").exists(),
+            "post-review reset_to must erase stray files created by reviewer exec"
+        );
+        assert_eq!(
+            std::fs::read_to_string(work.join("note.txt")).unwrap(),
+            "bye"
+        );
+        assert!(work.join(".rof-events.jsonl").is_file());
+        assert!(work.join(".rof-review.jsonl").is_file());
         std::fs::remove_dir_all(work).unwrap();
     }
 

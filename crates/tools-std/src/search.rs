@@ -132,20 +132,17 @@ impl Tool for SearchTool {
         _cancel: CancellationToken,
     ) -> Result<ToolOutcome, ToolError> {
         let args: SearchArgs = parse_args(&inv.args)?;
-        let base = resolve_under(
-            &self.policy.root,
-            args.path.as_deref().unwrap_or("."),
-            false,
-            &self.policy.denied_globs,
-        )
-        .map_err(path_err)?;
+        let (base, base_root) = self
+            .policy
+            .resolve_path_with_root(args.path.as_deref().unwrap_or("."), false)
+            .map_err(path_err)?;
         let limit = args.max_results.unwrap_or(50).clamp(1, 200) as usize;
         let mut hits = Vec::new();
         let mut skipped = 0usize;
         if base.is_file() {
             search_file(
                 &base,
-                &self.policy.root,
+                &base_root,
                 &args.pattern,
                 &mut hits,
                 limit,
@@ -154,7 +151,7 @@ impl Tool for SearchTool {
         } else {
             search_dir(
                 &base,
-                &self.policy.root,
+                &base_root,
                 &args.pattern,
                 &mut hits,
                 limit,

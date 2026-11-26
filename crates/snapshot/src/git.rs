@@ -114,9 +114,23 @@ impl TreeService {
         Ok(())
     }
 
+    /// Current `HEAD` revision hash.
+    pub fn head(&self) -> Result<String> {
+        let out = self.git(["rev-parse", "HEAD"])?;
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
     /// Commits the tree the next attempt starts from and rolls back to.
     pub fn baseline(&self) -> Result<()> {
         self.commit_all("rof: attempt baseline")
+    }
+
+    /// Hard-resets `HEAD` to `rev` and cleans untracked files while preserving
+    /// `.git/info/exclude` sidecars (no `-x`). Matches [`TreeService::rollback`]
+    /// on unremovable paths: reports survivors instead of failing hard.
+    pub fn reset_to(&self, rev: &str) -> Result<Vec<String>> {
+        self.git(["reset", "--hard", rev])?;
+        self.clean_or_survivors()
     }
 
     /// Restores tracked files, drops created ones. Only when a retry follows.
@@ -142,6 +156,13 @@ impl TreeService {
         if !empty_baseline {
             self.git(["checkout", "--", "."])?;
         }
+        self.clean_or_survivors()
+    }
+
+    /// Deletes untracked files (`git clean -fdq`, without `-x` so
+    /// `.git/info/exclude` sidecars survive). On failure (e.g. root-owned
+    /// paths), returns surviving porcelain paths instead of failing hard.
+    fn clean_or_survivors(&self) -> Result<Vec<String>> {
         if self.git(["clean", "-fdq"]).is_ok() {
             return Ok(Vec::new());
         }

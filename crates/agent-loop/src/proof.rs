@@ -45,15 +45,17 @@ pub struct NoBets;
 
 impl BetsHook for NoBets {}
 
-/// The batch's patch fragments with the uniform proof flag attached to each.
+/// The batch's patch fragments with the uniform proof flag attached to each,
+/// plus whether the workspace changed (`!diff.changed.is_empty()`).
 /// On a truncated patch the final fragment may be incomplete, so it is dropped.
 /// Snapshot reads run on the blocking worker (git IO off the executor).
 pub(crate) async fn batch_hunks(
     tree: Arc<snapshot::TreeService>,
     proof_passed: bool,
-) -> Result<Vec<(String, bool)>, String> {
+) -> Result<(Vec<(String, bool)>, bool), String> {
     blocking(move || {
         let diff = tree.diff().map_err(|e| format!("snapshot diff: {e}"))?;
+        let has_changes = !diff.changed.is_empty();
         let patch = tree
             .patch(&diff)
             .map_err(|e| format!("snapshot patch: {e}"))?;
@@ -61,7 +63,10 @@ pub(crate) async fn batch_hunks(
         if patch.truncated {
             hunks.pop(); // the marker landed in the last fragment: never restore it
         }
-        Ok(hunks.into_iter().map(|h| (h, proof_passed)).collect())
+        Ok((
+            hunks.into_iter().map(|h| (h, proof_passed)).collect(),
+            has_changes,
+        ))
     })
     .await
 }
@@ -69,7 +74,8 @@ pub(crate) async fn batch_hunks(
 /// Per-hunk incremental proof (Bet A): probe every leading prefix against the
 /// tree it actually produces — restore baseline + hunks[0..=k], run `proof_cmd`
 /// (whitespace argv, no shell, 60s kill; timeout/failure = unproven), record
-/// ok_k. The bet gate keeps the proven LEADING prefix
+/// ok_k, and return whether the workspace changed (`!diff.changed.is_empty()`).
+/// The bet gate keeps the proven LEADING prefix
 /// ([`bets::split_savepoint`]); a later hunk that passes after a failing
 /// prefix is not proven against committed state and reverts with the rest.
 /// Snapshot restores run on the blocking worker; the probe child stays async.
@@ -80,21 +86,22 @@ pub(crate) async fn incremental_hunks(
     workdir: &Path,
     proof_cmd: &str,
     deadline: Option<tokio::time::Instant>,
-) -> Result<Vec<(String, bool)>, String> {
+) -> Result<(Vec<(String, bool)>, bool), String> {
     if proof_cmd.split_whitespace().next().is_none() {
         return Err("proof-cmd empty".to_string());
     }
-    let hunks = blocking({
+    let (hunks, has_changes) = blocking({
         let tree = tree.clone();
         move || {
             let diff = tree.diff().map_err(|e| format!("snapshot diff: {e}"))?;
+            let has_changes = !diff.changed.is_empty();
             let patch = tree
                 .patch(&diff)
                 .map_err(|e| format!("snapshot patch: {e}"))?;
             if patch.truncated {
                 return Err("snapshot patch truncated; refusing proof restoration".to_string());
             }
-            Ok::<_, String>(snapshot::split_patch(&patch.text))
+            Ok::<_, String>((snapshot::split_patch(&patch.text), has_changes))
         }
     })
     .await?;
@@ -173,7 +180,7 @@ pub(crate) async fn incremental_hunks(
         let ok = status.is_ok_and(|s| s.is_ok_and(|s| s.success()));
         flags.push((hunks[k].clone(), ok));
     }
-    Ok(flags)
+    Ok((flags, has_changes))
 }
 
 /// [`run`] tool mapping: the tools lane reports its verdict in

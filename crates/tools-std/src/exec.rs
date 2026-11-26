@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome, TOOL_EXEC};
 
-use crate::common::{parse_args, policy_wording, EXEC_TIMEOUT};
+use crate::common::{parse_args, policy_wording};
 use crate::policy::Policy;
 use crate::runner::{cmd_schema, run_allowed_raw, CmdArgs};
 
@@ -30,7 +30,7 @@ impl Tool for ExecTool {
     ) -> Result<ToolOutcome, ToolError> {
         let args: CmdArgs = parse_args(&inv.args)?;
         let (ok, content, truncated) =
-            run_allowed_raw(&self.policy, &args.cmd, EXEC_TIMEOUT, &cancel).await?;
+            run_allowed_raw(&self.policy, &args.cmd, self.policy.exec_timeout, &cancel).await?;
         Ok(ToolOutcome {
             content,
             truncated,

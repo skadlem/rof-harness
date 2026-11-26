@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome, TOOL_EDIT};
 
 use crate::common::{apply_hunk, parse_args, path_err, EDIT_FILE_CAP, EDIT_REPLACE_CAP};
-use crate::policy::{resolve_under, Policy};
+use crate::policy::Policy;
 
 pub struct EditTool {
     policy: Arc<Policy>,
@@ -52,13 +52,10 @@ impl Tool for EditTool {
         if args.replace.len() > EDIT_REPLACE_CAP {
             return Err(ToolError::Failed("replace over 256KB cap".to_string()));
         }
-        let p = resolve_under(
-            &self.policy.root,
-            &args.path,
-            true,
-            &self.policy.denied_globs,
-        )
-        .map_err(path_err)?;
+        let p = self
+            .policy
+            .resolve_path(&args.path, true)
+            .map_err(path_err)?;
         if p.is_dir() {
             return Err(ToolError::Failed(
                 "refusing to patch a directory".to_string(),

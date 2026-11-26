@@ -1,4 +1,7 @@
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+use crate::common::EXEC_TIMEOUT;
 
 /// Command-allowlist policy for `exec`/`test`.
 ///
@@ -32,6 +35,11 @@ impl std::str::FromStr for ExecPolicy {
 #[derive(Debug, Clone)]
 pub struct Policy {
     pub root: PathBuf,
+    /// Additional roots the operator opened outside the workspace (an
+    /// `/output` mount, a sibling checkout). An absolute path inside one is
+    /// jailed and deny-globbed against THAT root; the longest match wins and
+    /// `root` wins ties. Empty (the default) is the strict single-root rule.
+    pub extra_roots: Vec<PathBuf>,
     pub allowed_prefixes: Vec<String>,
     /// Deny-globs matched against the root-relative path (e.g. `**/*.env`).
     pub denied_globs: Vec<String>,
@@ -39,6 +47,12 @@ pub struct Policy {
     /// fixed pass-through set. A provider key must never go here: names
     /// ending in `_API_KEY` (and malformed names) are dropped at spawn.
     pub pass_env: Vec<String>,
+    /// Inherit the current process environment into `exec`/`test`/`shell`/`process`
+    /// children, withholding `redacted_env` and `*_API_KEY` names (intended for
+    /// in-container execution so image `ENV` vars survive). Default `false`.
+    pub inherit_env: bool,
+    /// Exact env var names always withheld from child processes.
+    pub redacted_env: Vec<String>,
     /// Skip the command allowlist entirely (exec/test accept any argv).
     /// The caller is asserting the process boundary is elsewhere: the
     /// allowlist is hygiene, not isolation (it already admits `gcc`,
@@ -57,6 +71,8 @@ pub struct Policy {
     /// first line, head+tail kept around an omission marker, and partial
     /// output returned on timeout. `false` keeps the legacy head cut.
     pub head_tail_output: bool,
+    /// Per-command execution timeout for `exec`/`test`/`shell`/`process` stdin writes.
+    pub exec_timeout: Duration,
 }
 
 impl Policy {
@@ -66,13 +82,64 @@ impl Policy {
     pub fn for_root(root: PathBuf) -> Self {
         Self {
             root,
+            extra_roots: Vec::new(),
             allowed_prefixes: Vec::new(),
             denied_globs: default_denied_globs(),
             pass_env: Vec::new(),
+            inherit_env: false,
+            redacted_env: Vec::new(),
             allow_any_cmd: false,
             exec_wrap: None,
             head_tail_output: false,
+            exec_timeout: EXEC_TIMEOUT,
         }
+    }
+
+    pub fn resolve_path(&self, path: &str, write: bool) -> Result<PathBuf, ToolPathError> {
+        self.resolve_path_with_root(path, write).map(|(p, _)| p)
+    }
+
+    /// Resolve `path` and name the root that owns it, so a caller can walk or
+    /// create relative to that root instead of the workspace.
+    pub fn resolve_path_with_root(
+        &self,
+        path: &str,
+        write: bool,
+    ) -> Result<(PathBuf, PathBuf), ToolPathError> {
+        if !Path::new(path).is_absolute() {
+            return resolve_under(&self.root, path, write, &self.denied_globs)
+                .map(|p| (p, self.root.clone()));
+        }
+        let (root, rel) = self.match_root(path)?;
+        resolve_strict(&root, &root.join(rel), write, &self.denied_globs).map(|p| (p, root))
+    }
+
+    /// `(matched_root, path relative to it)`; relative paths match `root`.
+    pub(crate) fn match_root(&self, path: &str) -> Result<(PathBuf, PathBuf), ToolPathError> {
+        let p = Path::new(path);
+        if !p.is_absolute() {
+            return Ok((self.root.clone(), p.to_path_buf()));
+        }
+        let abs = normalize(p);
+        let comps = |q: &Path| normalize(q).components().count();
+        let mut best: Option<PathBuf> = None;
+        for cand in std::iter::once(&self.root).chain(self.extra_roots.iter()) {
+            // `root` comes first, so an equal-depth tie keeps it.
+            if under(cand, &abs) && best.as_ref().is_none_or(|b| comps(cand) > comps(b)) {
+                best = Some(cand.clone());
+            }
+        }
+        if let Some(root) = best {
+            let rel = abs
+                .strip_prefix(normalize(&root))
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            return Ok((root, rel));
+        }
+        if path.starts_with("/app/") {
+            return Ok((self.root.clone(), PathBuf::from(strip_app_alias(path))));
+        }
+        Err(ToolPathError::Denied("path escapes tool root".to_string()))
     }
 }
 
@@ -199,12 +266,6 @@ fn under(root: &Path, cand: &Path) -> bool {
     normalize(cand).starts_with(normalize(root))
 }
 
-/// Containment: lexical check, secrets deny-glob, `.git` denied on writes
-/// (reads may traverse it, still root-anchored + symlink-safe), then
-/// canonical parent + symlinked-final check. A missing parent is
-/// `MissingParent` (recoverable: "create it first, re-issue"), never a denial.
-/// Same-inode hardlinks with a clean spelling are not detectable by path
-/// checks; the write TOCTOU note in `write.rs` applies here too.
 /// Strip the in-container `/app/` workspace prefix so host-side and container
 /// callers resolve `/app/...` consistently.
 pub(crate) fn strip_app_alias(path: &str) -> &str {
@@ -227,11 +288,27 @@ pub fn resolve_under(
     // absolute `/app/...` paths were always refused, so no working call
     // changes, and `under()` still catches `..` traversal out of the root.
     let path = strip_app_alias(path);
-    let p = root.join(path);
-    if !under(root, &p) {
+    resolve_strict(root, &root.join(path), write, denied_globs)
+}
+
+/// Containment: lexical check, secrets deny-glob, `.git` denied on writes
+/// (reads may traverse it, still root-anchored + symlink-safe), then
+/// canonical parent + symlinked-final check. A missing parent is
+/// `MissingParent` (recoverable: "create it first, re-issue"), never a denial.
+/// Same-inode hardlinks with a clean spelling are not detectable by path
+/// checks; the write TOCTOU note in `write.rs` applies here too.
+/// `p` must already be jailed under `root`; the check below still refuses a
+/// escape so no caller can skip it.
+fn resolve_strict(
+    root: &Path,
+    p: &Path,
+    write: bool,
+    denied_globs: &[String],
+) -> Result<PathBuf, ToolPathError> {
+    if !under(root, p) {
         return Err(ToolPathError::Denied("path escapes tool root".to_string()));
     }
-    let rel = normalize(&p)
+    let rel = normalize(p)
         .strip_prefix(normalize(root))
         .map(|r| r.to_string_lossy().replace('\\', "/"))
         .unwrap_or_default();
@@ -244,9 +321,9 @@ pub fn resolve_under(
             "path is the git substrate (.git): harness-only".to_string(),
         ));
     }
-    symlink_safe(root, &p, write)?;
+    symlink_safe(root, p, write)?;
     // Check the resolved spelling too, including symlinked parent directories.
-    let resolved = std::fs::canonicalize(&p).ok().or_else(|| {
+    let resolved = std::fs::canonicalize(p).ok().or_else(|| {
         Some(
             std::fs::canonicalize(p.parent()?)
                 .ok()?
@@ -261,7 +338,7 @@ pub fn resolve_under(
             }
         }
     }
-    Ok(p)
+    Ok(p.to_path_buf())
 }
 
 fn git_component_hit(canon_root: &Path, canon: &Path) -> bool {

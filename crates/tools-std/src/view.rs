@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome};
 
 use crate::common::{cap_chars, parse_args, path_err, OUT_CAP, READ_FILE_CAP, VIEW_CAP};
-use crate::policy::{resolve_under, Policy};
+use crate::policy::Policy;
 
 /// `max_bytes` narrows the read, never widens it: the output bound is
 /// `min(max_bytes, VIEW_CAP)`.
@@ -111,13 +111,10 @@ impl Tool for ViewTool {
         _cancel: CancellationToken,
     ) -> Result<ToolOutcome, ToolError> {
         let args: ViewArgs = parse_args(&inv.args)?;
-        let p = resolve_under(
-            &self.policy.root,
-            &args.path,
-            false,
-            &self.policy.denied_globs,
-        )
-        .map_err(path_err)?;
+        let p = self
+            .policy
+            .resolve_path(&args.path, false)
+            .map_err(path_err)?;
         // Metadata check BEFORE the read: std::fs::read loads the whole file
         // before any slicing, so an oversized file must be refused up front
         // (covers both the no-offset and offset paths below).

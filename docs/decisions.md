@@ -753,3 +753,38 @@ owner directive; stage 1 validated only by scripted-provider tests]
   on both recovered and failed timeouts/cut streams; (3) Harbor `RofOptions.stream: bool = False`
   forwards `--stream on` when opt-in enabled. [measured: TB4.1 calibration trace; verified by
   scripted-server idle-timeout and agent-loop tests]
+- **Discovery guardrail update: `≤1.3×` tokens-per-solved-task lifted during capability discovery (2026-11-26, owner directive).**
+  The `≤1.3×` tokens-per-solved-task ratio was originally adopted (`bench-landscape` /
+  `research/DECISIONS.md`) to reject raw test-time compute inflation (e.g., 3.8× Spine MAS,
+  1.8×–3.3× envelope arms with flat pass rates) masquerading as harness capability. During
+  discovery on TB4.1.0 CPU, keeping it as a hard promotion gate is distorting and counterproductive:
+  (1) near-zero control solve floors (`0/4` on Tasks 1–4, `1/3` graded floor) make the ratio
+  undefined or extreme on real capability doublings; (2) `95.5%–99.0%` DeepSeek prefix caching
+  (`$0.006/M` cached vs `$0.30/M` miss, 50× ratio) decouples gross input tokens from real CNY/USD
+  cost; and (3) separating capability discovery from deployment efficiency matches ParetoSaddler
+  (`arXiv:2611.02079`). Policy: leave tokens-per-solved **uncapped** during capability discovery
+  while logging gross/cached tokens and live CNY/USD per trial and per solved task and enforcing
+  hard campaign/per-trial balance caps. [chosen: owner directive, grounded in measured 0/4 floor +
+  96–99% cache economics]
+- **Phase 1b container-parity & ungrounded-cap relaxations (2026-11-26).**
+  Audit of all 66 TB 4.1.0 `Dockerfile`s measured **`21/66` (`31.8%`)** defining non-`PASS_ENV`
+  container `ENV` variables (`heat-pump-warranty` service URLs, `freecad-*` `FREECAD_LIB`/`PYTHONPATH`,
+  `VIRTUAL_ENV`, `OMP_NUM_THREADS`, `VEP_PLUGINS_DIR`, etc.) that `runner.rs` `cmd.env_clear()`
+  wiped whenever `rof` executed directly inside the Harbor container (`exec_wrap = None`), whereas the
+  earlier census saw no failure only because `274/286` runs used host-side `docker exec`. Combined with
+  earlier census findings (`16/76` truncated `exec` calls losing `[exit N]`, `28` `300s` timeouts
+  with no partial output, `44/61` TB 4.1.0 ablation truncations hitting `8,000`-char `view` cap, `0`
+  fires on `same_action_cycles = 3`, `$0.60` PEAK `$` cap killing `interleaved-vigenere` at `$0.28`
+  live), landed:
+  (1) `OUT_CAP = 32_000`, `VIEW_CAP = 32_768`, `EXEC_TIMEOUT = 600s` (with `Policy.exec_timeout` +
+  `--exec-timeout-secs N`);
+  (2) opt-in `Policy.inherit_env` / `--inherit-env on|off` + `Policy.redacted_env` (always withholding
+  `*_API_KEY`, malformed names, and `--api-key-env`);
+  (3) `--same-action-cycles N` (`0` disables);
+  (4) updated `tools/harbor_rof.py` discovery defaults (`workdir="auto"`,
+  `allow_paths=["/workspace", "/output", "/data"]`, `inherit_env=True`, `budget_tokens=0`,
+  `budget_steps=400`, `budget_actions=800`, `budget_usd=2.0`, `budget_wallclock_secs=7200`,
+  `max_tokens=0`, `observation_keep=1000`, `thinking_keep=1000`, `workflow="minimal"`,
+  `exec_output="head-tail"`, `rollback_scope="errors"`, `exec_timeout_secs=600`,
+  `same_action_cycles=10`, `stream=True`). [measured: 66-Dockerfile audit + no-evidence census +
+  TB4.1 WAL audit; host `rof run` safety defaults (`inherit_env=false`, strict allowlist) preserved]
