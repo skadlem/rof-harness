@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use agent_event::{AgentEvent, Emitter, RunOutcome, TurnEndReason};
 use agent_loop::{FailureKind, Input, LoopState, NoBets, Outcome, Run};
-use provider_core::{LlmClient, LlmError, Request, Response};
+use provider_core::{LlmClient, LlmError, ProviderMessage, Request, Response};
 use provider_openai::OpenAiCompat;
 use snapshot::TreeService;
 use std::time::Instant;
@@ -305,7 +305,7 @@ fn parse_review_finding(text: &str) -> Option<(bool, String, String)> {
 }
 
 const REVIEW_PATCH_CHARS: usize = 32_000;
-const REVIEW_MAX_CALLS: usize = 16;
+const REVIEW_MAX_CALLS: usize = 48;
 
 fn bounded_review_patch(patch: &str) -> String {
     let mut chars = patch.chars();
@@ -328,10 +328,27 @@ struct CappedProvider<'a, P> {
 impl<P: LlmClient> LlmClient for CappedProvider<'_, P> {
     async fn complete(&self, model: &str, req: &Request) -> Result<Response, LlmError> {
         use std::sync::atomic::Ordering;
-        if self.calls.fetch_add(1, Ordering::Relaxed) >= self.max {
-            return Err(LlmError::Transport(
-                "review stage provider-step cap reached".into(),
-            ));
+        let idx = self.calls.fetch_add(1, Ordering::Relaxed);
+        if idx >= self.max {
+            return Err(LlmError::Metered {
+                source: Box::new(LlmError::Transport(
+                    "review stage provider-step cap reached".into(),
+                )),
+                usage: None,
+                exhausted: true,
+            });
+        }
+        if idx + 1 == self.max {
+            let mut final_req = req.clone();
+            final_req.tools.clear();
+            final_req.messages.push(ProviderMessage {
+                role: "user".into(),
+                content: "Final review step reached (no further tool calls available). Based on everything you already inspected, reply now with ONLY the single JSON object {\"defect\":boolean,\"evidence\":string,\"reproduction\":string}.".into(),
+                tool_calls: Vec::new(),
+                tool_call_id: None,
+                thinking: None,
+            });
+            return self.inner.complete(model, &final_req).await;
         }
         self.inner.complete(model, req).await
     }
@@ -590,7 +607,7 @@ async fn run_review_stage<P: LlmClient>(
     let pre_review_head = tree.head().ok();
     let patch_before_review = tree.patch_since_start_full().unwrap_or_default();
     let review_prompt = format!(
-        "Fresh-context adversarial review. Original task:\n{}\n\nCurrent full patch:\n{}\n\nIndependently check every requirement, constraint, numeric bound, and output path in the original task against the actual workspace and deliverables. Use view, search, and read-only exec checks (e.g. `python3 -c` or `/tmp` scripts only; never modify workspace files or run any hidden verifier). Return exactly one JSON object: {{\"defect\":boolean,\"evidence\":string,\"reproduction\":string}}. Both strings must be non-empty; if you find a defect, name the most critical reproducible failure; if every requirement passes, explain what you verified and set reproduction to \"none found\".",
+        "Fresh-context adversarial review. Original task:\n{}\n\nCurrent full patch:\n{}\n\nIndependently check every requirement, constraint, numeric bound, and output path in the original task against the actual workspace and deliverables. Use view, search, and read-only exec checks (e.g. `python3 -c` or `/tmp` scripts only; never modify workspace files or run any hidden verifier). You have at most {REVIEW_MAX_CALLS} provider steps; stop inspecting with room to spare and emit the JSON verdict. Return exactly one JSON object: {{\"defect\":boolean,\"evidence\":string,\"reproduction\":string}}. Both strings must be non-empty; if you find a defect, name the most critical reproducible failure; if every requirement passes, explain what you verified and set reproduction to \"none found\".",
         args.goal,
         bounded_review_patch(&patch_before_review),
     );
@@ -1000,6 +1017,69 @@ mod tests {
         let bounded = bounded_review_patch(&"x".repeat(REVIEW_PATCH_CHARS + 5));
         assert!(bounded.starts_with(&"x".repeat(REVIEW_PATCH_CHARS)));
         assert!(bounded.contains("omitted 5 characters"));
+    }
+
+    #[tokio::test]
+    async fn capped_provider_forces_toolless_verdict_on_final_step_and_stops_cleanly() {
+        struct CaptureClient {
+            seen: std::sync::Mutex<Vec<(usize, Vec<ProviderMessage>)>>,
+        }
+        #[async_trait::async_trait]
+        impl LlmClient for CaptureClient {
+            async fn complete(&self, _model: &str, req: &Request) -> Result<Response, LlmError> {
+                self.seen
+                    .lock()
+                    .unwrap()
+                    .push((req.tools.len(), req.messages.clone()));
+                Ok(text_resp())
+            }
+        }
+        let inner = CaptureClient {
+            seen: std::sync::Mutex::new(Vec::new()),
+        };
+        let capped = CappedProvider {
+            inner: &inner,
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            max: 3,
+        };
+        let req = Request {
+            messages: vec![ProviderMessage {
+                role: "user".into(),
+                content: "inspect".into(),
+                tool_calls: Vec::new(),
+                tool_call_id: None,
+                thinking: None,
+            }],
+            tools: vec![tool_core::ToolDeclaration {
+                name: "exec".into(),
+                description: "run".into(),
+                schema: serde_json::json!({}),
+            }],
+            max_tokens: 1024,
+            thinking: provider_core::Thinking::Off,
+            extras: serde_json::Value::Null,
+        };
+        assert!(capped.complete("m", &req).await.is_ok());
+        assert!(capped.complete("m", &req).await.is_ok());
+        assert!(capped.complete("m", &req).await.is_ok());
+        let err = capped.complete("m", &req).await.unwrap_err();
+        assert!(matches!(
+            err,
+            LlmError::Metered {
+                exhausted: true,
+                ..
+            }
+        ));
+        let seen = inner.seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[0].0, 1);
+        assert_eq!(seen[0].1.len(), 1);
+        assert_eq!(seen[1].0, 1);
+        assert_eq!(seen[1].1.len(), 1);
+        assert_eq!(seen[2].0, 0);
+        assert_eq!(seen[2].1.len(), 2);
+        assert_eq!(seen[2].1[1].role, "user");
+        assert!(seen[2].1[1].content.contains("Final review step reached"));
     }
 
     #[test]
