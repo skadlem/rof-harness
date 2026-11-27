@@ -56,6 +56,17 @@ oracle preflight (storage/build failures) and no paid baseline on either slice.
 > `51.71`) never edited deliverables post-hold. Defaults stay unchanged; holdouts untouched. Next:
 > zero-spend read-only `ROLLBACK_NOTICE` + `/output`/`/workspace` tool-root hygiene fixes before deciding
 > the next capability eval on remaining `¥143.01 CNY`.
+>
+> **Now (2026-11-27, Phase 2 Control vs `--review on`):** Following `3/6` free oracle expansions
+> (`layout-config-recreation2`, `freecad-platform-drawing`, `intrastat-meldung`), Phase 2A Control
+> (`ae7516a`, `9` dev tasks) achieved **`1/9` solves** (`interleaved-vigenere` `6/6`), **`144/179` (`80.4%`)**
+> subtests, `99.09%` cache, `0` rollbacks, `0` exec timeouts (`¥12.01 CNY`, `7/8` failures voluntary
+> `halt=Passed`). After fixing `REVIEW_MAX_CALLS = 16 → 48` + forced toolless final verdict in `60c02c8`
+> (initial `review_v1` hit `2/2` `review-unknown`), Phase 2B `review_v2` eliminated `review-unknown` (`0/9`),
+> caught `3/9` real defects (`0` false positives), missed defects on `6/9` (`review-no-defect`), and scored
+> **`0/9` solves / `146/179` (`81.6%`) subtests** at **`¥20.04 CNY`** (**`¥107.78 CNY`** remaining;
+> [2026-11-27-tb41-phase2-control-and-review](experiments/2026-11-27-tb41-phase2-control-and-review.md)).
+> `--review on` stays opt-in; holdouts (`4`) remain untouched.
 
 - **Baseline:** 5/18 on the faithful Slice A slice (`crates/eval/slices/tb-slice-a.json`, frozen
   recipe 300k/60/120); published frontier expectation on the same tasks 12.08/18, gap not
