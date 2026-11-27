@@ -67,6 +67,15 @@ oracle preflight (storage/build failures) and no paid baseline on either slice.
 > **`0/9` solves / `146/179` (`81.6%`) subtests** at **`¥20.04 CNY`** (**`¥107.78 CNY`** remaining;
 > [2026-11-27-tb41-phase2-control-and-review](experiments/2026-11-27-tb41-phase2-control-and-review.md)).
 > `--review on` stays opt-in; holdouts (`4`) remain untouched.
+>
+> **Now (2026-11-27, Phase 2C `--self-verify on`):** On the exact Control binary (`runtime-bundle-97f88014c62dc1f2`,
+> `9/9` graded, `0` infra, `0` `usage_unknown`), `--self-verify on` achieved **`1/9` solves**
+> (`payments-pipeline-fix` **`1.0`** `3/3` causally fixed post-hold; `interleaved-vigenere` `5/6` stochastic miss),
+> **`152/179` (`84.9%`, `+8` vs Control)** subtests, **`98.98%`** cache (`8` `sv_holds`), at **`¥11.86 CNY` (`0.99×`)**
+> clean graded deltas (`138/161 = 85.7%`, `1/6` solves, `+9` subtests at `1.23×` on non-visual Tasks 1–6; **`¥94.58 CNY`**
+> remaining after `¥0.46` settlement lag + `¥0.88` server-restart orphan Trial 9;
+> [2026-11-27-tb41-phase2c-self-verify](experiments/2026-11-27-tb41-phase2c-self-verify.md)). Second independent `+9`/`+8`
+> replication of `--self-verify on`; stays opt-in pending `control_r2` resample (`--phase resample`) and `4`-holdout confirmation.
 
 - **Baseline:** 5/18 on the faithful Slice A slice (`crates/eval/slices/tb-slice-a.json`, frozen
   recipe 300k/60/120); published frontier expectation on the same tasks 12.08/18, gap not

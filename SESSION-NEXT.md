@@ -1,8 +1,8 @@
-# Session handoff · 2026-11-26
+# Session handoff · 2026-11-27
 
-## Pick up here: Phase 2 Control (`1/9`) & `--review on` (`0/9`) complete (`¥107.78 CNY` left); ready for WAL forensics / next bet
+## Pick up here: Phase 2C `--self-verify on` (`1/9` solves, `152/179` = `+8` subtests at `0.99×` CNY; `¥94.58 CNY` left)
 
-Phase 1 + Phase 1b (peak-window zero-spend engineering, disk cleanup, and policy/doc sync) and Phase 2 (9-task Control vs warm-repair `--review on` on expanded dev slice) completed cleanly:
+Phase 1 + Phase 1b (container hygiene, warm review, and relaxed caps) and Phase 2 (Control vs `review_v2` vs `self_verify` on the 9-task dev slice) completed cleanly:
 
 - **Zero-change rollback suppression (`crates/agent-loop`, `crates/snapshot`):**
   - Added `TreeService::head` and `TreeService::reset_to` (`git reset --hard` + `git clean -fdq` without `-x`, preserving `.git/info/exclude` sidecars) in `crates/snapshot/src/git.rs`.
@@ -23,29 +23,29 @@ Phase 1 + Phase 1b (peak-window zero-spend engineering, disk cleanup, and policy
   - Owner directive (`2026-11-26`): tokens-per-solved-task is **uncapped** during capability discovery (`AGENTS.md`, `research/DECISIONS.md`, `docs/decisions.md`, `docs/roadmap.md`, `docs/research-next-steps.md`); still log token and live CNY/USD ratios under hard campaign/trial balance caps.
   - Corrected `docs/experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md:24` to match `run_ablation.py` (`openai/deepseek-flash`, `budget_steps=200`, `budget_actions=400`, `budget_usd=0.80`, `budget_wallclock_secs=7200`, `observation_keep=1000`, `thinking_keep=1000`, `rollback_scope="all"`).
 
-### Pick up next (Phase 2 complete: Control `1/9` vs `review_v2` `0/9`, `¥107.78 CNY` left)
+### Pick up next (Phase 2A–2C complete; `¥94.58 CNY` left)
 
-1. **Completed Phase 2 experiment ([2026-11-27-tb41-phase2-control-and-review](docs/experiments/2026-11-27-tb41-phase2-control-and-review.md)):**
+1. **Completed Phase 2 experiments ([Control vs `review_v2`](docs/experiments/2026-11-27-tb41-phase2-control-and-review.md), [Control WAL audit](docs/experiments/2026-11-27-tb41-phase2-wal-audit.md), [`--self-verify on` Phase 2C](docs/experiments/2026-11-27-tb41-phase2c-self-verify.md)):**
    - **Oracle expansion (`3/6`):** added **`layout-config-recreation2`** (`9/9`), **`freecad-platform-drawing`** (`3/3`), and **`intrastat-meldung`** (`47/47`) to the 6 base dev tasks (`9` dev tasks total; `target/tb41-slice-preflight-20261126/expanded-dev-candidates.json`).
    - **Phase 2A Control (`runtime-bundle-97f88014c62dc1f2`, `ae7516a`, `9/9`):** **`1/9` solve** (`interleaved-vigenere` `6/6`, `393t`, `¥6.14`), **`144/179` (`80.4%`)** subtests, `99.09%` cache, **`0` rollbacks**, **`0` exec timeouts**, `¥12.01 CNY` spent (`¥140.91 → ¥128.90`); `7/8` misses stopped early on `halt=Passed`.
-   - **`review_v1` bug + fix (`60c02c8`):** initial `review_v1` hit `2/2` `review-unknown` at `REVIEW_MAX_CALLS = 16`; `60c02c8` raised `REVIEW_MAX_CALLS = 48` with a forced toolless JSON-verdict step and clean `Metered` overflow (`runtime-bundle-f2bd2865ba17ff35`).
-   - **Phase 2B `review_v2` (`9/9`, `0/9` `review-unknown`):** **`0/9` solves** (`interleaved-vigenere` `5/6`), **`146/179` (`81.6%`)** subtests, `98.51%` cache, `¥20.04 CNY` spent (`¥127.82 → ¥107.78`; Task 9 ran partly past `09:00 UTC+8` peak). Caught `3/9` real defects (`0` false positives) + triggered warm repair, but missed defects on `6/9` (`review-no-defect`) and converted `0/3` to `1.0`. `--review on` stays **off**; skip `--phase resample` and holdouts.
-2. **Zero-spend Control WAL audit completed ([2026-11-27-tb41-phase2-wal-audit](docs/experiments/2026-11-27-tb41-phase2-wal-audit.md)):**
-   - Audited all `9` Phase 2A Control WALs (`1,056` turns, `0` rollbacks, `0` timeouts, `4` tool-root denials, `18` shell rejects + `59` `bash -c` workarounds): failures break down as `2/9` vision-bound on raw PNGs (`freecad-platform-drawing`, `layout-config-recreation2`), `2/9` premature voluntary `Done` without E2E checks (`payments-pipeline-fix` skipped live `supervisorctl` restarts; `bun-sourcemap-leak` stopped at 26t), `1/9` ignored failing output (`cargo-flight-dispatch` `'route_feasible': False` / `8629.6 > 8600`), and `3/9` residual domain/edge misses (`intrastat-meldung`, `heat-pump-warranty`, `foodstuff-beta-activity`).
-3. **Phase 2C `--phase self_verify` A/B (`target/phase1-runtime-20261126`, `runtime-bundle-97f88014c62dc1f2`):**
-   - Run `run_phase2.py --phase self_verify` on the exact Control binary during `12:00–14:00 UTC+8` / `≥18:00 UTC+8` off-peak (ordered `bun-sourcemap-leak`, `cargo-flight-dispatch`, `intrastat-meldung`, `heat-pump-warranty`, `foodstuff-beta-activity`, `payments-pipeline-fix`, `freecad-platform-drawing`, `interleaved-vigenere`, `layout-config-recreation2`, with 20-minute pre-peak start guard). Keep `4` holdouts untouched and `deepseek-v4-pro` excluded.
+   - **Phase 2B `review_v2` (`60c02c8`, `runtime-bundle-f2bd2865ba17ff35`, `9/9`, `0/9` `review-unknown`):** **`0/9` solves** (`interleaved-vigenere` `5/6`), **`146/179` (`81.6%`)** subtests, `98.51%` cache, `¥20.04 CNY` spent (`¥127.82 → ¥107.78`). Caught `3/9` real defects (`0` false positives) but cleared `6/9` misses; `--review on` stays **off**.
+   - **Phase 2C `self_verify` (`runtime-bundle-97f88014c62dc1f2`, `ae7516a`, `9/9` graded, `0` infra, `0` `usage_unknown`):** **`1/9` solves** (`payments-pipeline-fix` `3/3` **`1.0`** causally fixed post-hold; `interleaved-vigenere` `5/6` stochastic miss), **`152/179` (`84.9%`, `+8`)** subtests (`138/161 = 85.7%`, `1/6` solves, `+9` on non-visual Tasks 1–6), `1,092` turns, `98.98%` cache, `8/8` `sv_holds=1` on non-wallclock runs, **`¥11.86 CNY` (`0.99×` Control)** clean deltas (`¥107.78 → ¥94.58 CNY` incl. `¥0.46` settlement lag + `¥0.88` interrupted server-restart Trial 9 orphan in `jobs/_orphan-20261127-p2-layout-config-recreation2-self_verify`). Causal post-hold fixes on `payments` (`patch13.py`/`patch14.py`) and `bun` (`scripts/release.ts` `debugId` determinism `+5`).
+2. **Next candidate steps (pending user choice):**
+   - **(Recommended)** Run resampled Control (`run_phase2.py --phase resample` → `control_r2` on `runtime-bundle-97f88014c62dc1f2`, `~¥12 CNY` off-peak) to isolate run-to-run variance before touching the `4` holdouts.
+   - Or run paired Control vs `self_verify` on the `4` untouched holdouts (`pretrain-shard-corruption`, `kv-live-surgery`, `coq-block-bound`, `vf2-speedup-networkx`, `~¥10–16 CNY`) before promoting `--self-verify on` to Harbor default.
+   - Or run a zero-spend WAL audit of `self_verify`'s remaining non-visual misses (`bun` 4/37, `cargo` 8/40, `heat-pump` 5/21, `foodstuff` 3/13, `intrastat` 3/47).
 
-### Live state (2026-11-27 10:08 UTC+8, DeepSeek PEAK window until `12:00 UTC+8`)
+### Live state (2026-11-27 23:12 UTC+8, DeepSeek OFF-PEAK until `09:00 UTC+8`)
 
-1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥107.78 CNY`**. `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
+1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥94.58 CNY`**. `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
 2. **Off-peak schedule (`api-docs.deepseek.com`):** Peak Mon–Fri `01:00–04:00 UTC` (09:00–12:00 UTC+8) and `06:00–10:00 UTC` (14:00–18:00 UTC+8); **50% off all other hours**.
-3. **Active policy:** Tokens-per-solved **uncapped** during capability discovery (`2026-11-26`); drop `--shell on` (`0` gain) and `--review on` (`0/9` vs `1/9`) as defaults; Harbor discovery defaults remain `Phase 1b` (`inherit_env=True`, `head-tail`, `errors`, `minimal`, `workdir="auto"`, `allow_paths`, `budget_usd=2.0`, `400`/`800`, `exec_timeout_secs=600`, `same_action_cycles=10`) while host `rof run` safety defaults stay strict; keep `4` holdouts untouched.
+3. **Active policy:** Tokens-per-solved **uncapped** during capability discovery (`2026-11-26`); drop `--shell on` (`0` gain) and `--review on` (`0/9` vs `1/9`) as defaults; keep `--self-verify on` opt-in pending resample + holdouts; Harbor discovery defaults remain `Phase 1b` (`inherit_env=True`, `head-tail`, `errors`, `minimal`, `workdir="auto"`, `allow_paths`, `budget_usd=2.0`, `400`/`800`, `exec_timeout_secs=600`, `same_action_cycles=10`) while host `rof run` safety defaults stay strict; keep `4` holdouts untouched and `deepseek-v4-pro` excluded.
 4. **Frozen bundles & verification:**
    - Phase 1+1b Control bundle (`ae7516a`): `target/phase1-runtime-20261126/rof` (SHA-256 `97f88014c62dc1f24d91ce8c5e0484b434b4a2a3b08ea35bdb026dea3f0413ee`, `runtime-bundle-97f88014c62dc1f2`).
-   - Phase 2B `review_v2` bundle (`60c02c8`): `target/phase2-review-v2-20261127/rof` (SHA-256 `f2bd2865ba17ff35514528df166331796ad348396aa41433e1501a5501447614`, `runtime-bundle-f2bd2865ba17ff35`); `cargo test -p rof` (`73+1` passed), `clippy`, `fmt` clean.
-   - Active ledger & logs: `target/tb41-phase2-20261126/` (`ledger.jsonl`, `phase2-control.log`, `phase2-review.log`, `phase2-review-v2.log`, `run_phase2.py`). Prior raw ledgers kept (`jobs/` cleaned for disk headroom): `target/tb41-ablation-20261126/`, `target/tb41-slice-preflight-20261125/slice-manifest.json`, `target/tb41-floor-20261125/`.
+   - Phase 2B `review_v2` bundle (`60c02c8`): `target/phase2-review-v2-20261127/rof` (SHA-256 `f2bd2865ba17ff35514528df166331796ad348396aa41433e1501a5501447614`, `runtime-bundle-f2bd2865ba17ff35`).
+   - Active ledger & logs: `target/tb41-phase2-20261126/` (`ledger.jsonl`, `phase2-control.log`, `phase2-review.log`, `phase2-review-v2.log`, `phase2-self-verify.log`, `run_phase2.py`). Prior raw ledgers kept (`jobs/` cleaned for disk headroom): `target/tb41-ablation-20261126/`, `target/tb41-slice-preflight-20261125/slice-manifest.json`, `target/tb41-floor-20261125/`.
 
-Disk: `/mnt/models` **`16G` free** (`65%` used); `/` **`6.3G` free** (`96%` used). Build with `CARGO_INCREMENTAL=0`.
+Disk: `/mnt/models` **`15G` free** (`68%` used); `/` **`6.3G` free** (`96%` used). Build with `CARGO_INCREMENTAL=0`.
 
 ## Earlier 2026-11-26 (WAL audit & dev ablation)
 
