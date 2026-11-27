@@ -76,6 +76,7 @@ oracle preflight (storage/build failures) and no paid baseline on either slice.
 > remaining after `¥0.46` settlement lag + `¥0.88` server-restart orphan Trial 9;
 > [2026-11-27-tb41-phase2c-self-verify](experiments/2026-11-27-tb41-phase2c-self-verify.md)). Second independent `+9`/`+8`
 > replication of `--self-verify on`; stays opt-in pending `control_r2` resample (`--phase resample`) and `4`-holdout confirmation.
+> Zero-spend [residual-miss WAL audit](experiments/2026-11-28-tb41-phase2c-residual-miss-audit.md) found `self_verify` caught both `intrastat` filing bugs (`M-063`, `M-038`) only *after* immutable `POST /submit` (`+ /shared` denial), alongside circular checks (`heat-pump`/`bun`/`cargo`/`foodstuff`), `2/9` vision (`freecad`/`layout2`), and `2/9` invariant domain ceilings (`cargo` `7/7`, `foodstuff` `6/6`).
 
 - **Baseline:** 5/18 on the faithful Slice A slice (`crates/eval/slices/tb-slice-a.json`, frozen
   recipe 300k/60/120); published frontier expectation on the same tasks 12.08/18, gap not
