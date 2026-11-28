@@ -31,7 +31,7 @@ class RofOptions(InstalledAgentOptions):
     )
     workdir: str = Field(default="auto", pattern=r"^(auto|/.+)$")
     allow_paths: list[str] = Field(
-        default_factory=lambda: ["/workspace", "/output", "/data"]
+        default_factory=lambda: ["/workspace", "/output", "/data", "/shared"]
     )
     inherit_env: bool = True
     budget_tokens: int = Field(default=0, ge=0)
@@ -373,7 +373,7 @@ def _check_usage_context() -> None:
         default.budget_shape,
     ) == (0, 400, 800, "gross")
     assert default.workdir == "auto"
-    assert default.allow_paths == ["/workspace", "/output", "/data"]
+    assert default.allow_paths == ["/workspace", "/output", "/data", "/shared"]
     assert default.inherit_env is True
     assert default.budget_usd == 2.0
     assert default.budget_wallclock_secs == 7200

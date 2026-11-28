@@ -1,5 +1,5 @@
 use crate::proof::outcome_to_result;
-use crate::request::build_request;
+use crate::request::{build_request, SELF_VERIFY_WORKFLOW_LINE};
 use crate::verify::is_verification_call;
 use crate::verify::{SELF_VERIFY_DIRECTIVE, VERIFY_NUDGE};
 use crate::*;
@@ -1044,4 +1044,35 @@ fn self_verify_hold_fires_once_with_steer_off_and_respects_guards() {
         ClaimOutcome::Done
     ));
     assert!(s4.verify.hold.is_none());
+}
+
+#[test]
+fn self_verify_adds_static_pre_submit_workflow_line_only_when_enabled() {
+    let root = run_tmp("sv-workflow");
+    let registry = run_registry(&root);
+    let cfg_off = RunConfig {
+        minimal_workflow: true,
+        self_verify: false,
+        ..RunConfig::default()
+    };
+    let mut s_off = LoopState::new();
+    let req_off = build_request(&mut s_off, &registry, &root, &cfg_off);
+    assert!(!req_off.messages[0]
+        .content
+        .contains(SELF_VERIFY_WORKFLOW_LINE));
+
+    let cfg_on = RunConfig {
+        self_verify: true,
+        ..cfg_off
+    };
+    let mut s_on = LoopState::new();
+    let req_on_1 = build_request(&mut s_on, &registry, &root, &cfg_on);
+    assert!(req_on_1.messages[0]
+        .content
+        .contains(SELF_VERIFY_WORKFLOW_LINE));
+
+    ok_round(&mut s_on, "e1", "edit", Value::Null);
+    let req_on_2 = build_request(&mut s_on, &registry, &root, &cfg_on);
+    assert_eq!(req_on_1.messages[0].content, req_on_2.messages[0].content);
+    let _ = std::fs::remove_dir_all(&root);
 }

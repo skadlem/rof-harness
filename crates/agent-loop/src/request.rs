@@ -176,6 +176,7 @@ pub(crate) const WORKFLOW_CONTRACT: &str = "WORKFLOW CONTRACT\n\
 const WORKFLOW_MINIMAL: &str = "WORKFLOW\n\
     understand the goal, explore the relevant files, make the smallest useful edit, then verify it.\n\
     when complete, reply with a text message and no tool calls to finish the run.";
+pub(crate) const SELF_VERIFY_WORKFLOW_LINE: &str = "before any irreversible external submission, publish, or destructive action, run an independent programmatic check against all source inputs and requirements first.";
 
 /// Live counters, request-scoped by design: appended to the final outgoing
 /// message after the transcript is derived, so they are never persisted.
@@ -289,7 +290,7 @@ pub(crate) fn build_request(
 ) -> Request {
     let mut sections = Vec::new();
     if cfg.incentives >= IncentivesLevel::Contract {
-        let workflow = if cfg.minimal_workflow {
+        let mut workflow = if cfg.minimal_workflow {
             WORKFLOW_MINIMAL.to_owned()
         } else if cfg.observation_keep == 5 && cfg.collapse_hysteresis == 0 {
             WORKFLOW_CONTRACT.to_owned()
@@ -305,6 +306,10 @@ pub(crate) fn build_request(
                 ),
             )
         };
+        if cfg.self_verify {
+            workflow.push('\n');
+            workflow.push_str(SELF_VERIFY_WORKFLOW_LINE);
+        }
         sections.push(format!("--- workflow-contract\n{workflow}"));
     }
     // Frozen by `run` at start; the lazy fallback keeps direct callers honest.

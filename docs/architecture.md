@@ -81,7 +81,7 @@ The current benchmark path.
   `--workflow` (default `minimal`), `--exec-output` (default `head-tail`),
   `--rollback-scope` (default `errors`), `--exec-timeout-secs` (default `600`),
   `--same-action-cycles` (default `10`), `--inherit-env on` (when
-  `inherit_env=True`), and `allow_paths` (`["/workspace", "/output", "/data"]`)
+  `inherit_env=True`), and `allow_paths` (`["/workspace", "/output", "/data", "/shared"]`)
   forwarding repeatable `--allow-path DIR` (forbidding `/`, `/logs`, `/tests`);
   opt-in `review` forwards `--review on`.
 - Discovery defaults: `--budget-tokens 0` (uncapped), `--budget-steps 400`,
@@ -156,7 +156,7 @@ declares roles (tools, optional prompt, token/step budget), limits (`max_depth`,
   paths against secrets globs, including recursive search descendants, resolves a
   leading `/app/` to the tool root when unmatched by `root`/`extra_roots`, and
   supports opt-in `--allow-path DIR` (`Policy.extra_roots`, default empty on CLI,
-  `["/workspace", "/output", "/data"]` in Harbor) for extra container paths under
+  `["/workspace", "/output", "/data", "/shared"]` in Harbor) for extra container paths under
   the same containment, `.git` write-deny, and secrets-glob rules.
 
 | crate | contents |

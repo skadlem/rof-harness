@@ -80,7 +80,7 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(argv[argv.index("--exec-timeout-secs") + 1], "600")
         self.assertEqual(argv[argv.index("--same-action-cycles") + 1], "10")
         allowed = [argv[i + 1] for i, a in enumerate(argv) if a == "--allow-path"]
-        self.assertEqual(allowed, ["/workspace", "/output", "/data"])
+        self.assertEqual(allowed, ["/workspace", "/output", "/data", "/shared"])
 
     async def test_archive_output_and_shell_are_independent(self):
         archived = await self.run_agent(archive_output=True)
