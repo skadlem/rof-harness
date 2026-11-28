@@ -11,7 +11,7 @@ use tool_core::{ToolCall, ToolResult, TOOL_EDIT, TOOL_EXEC, TOOL_TEST, TOOL_WRIT
 pub(crate) const VERIFY_NUDGE: &str = "Unverified declare held: no passing verification run since your last write. Either run the task's verification now, or state exactly what blocks it (missing tool/package/file) and what you verified instead. Declaring without one of those two is not completing.";
 pub(crate) const VERIFY_NUDGE_CAP: u32 = 2;
 /// One-shot opt-in in-context self-verification hold (`--self-verify on`, default off).
-pub(crate) const SELF_VERIFY_DIRECTIVE: &str = "Before finishing, re-read every requirement, constraint, and input file in the original task instruction against your actual outputs. Run an independent programmatic check covering untested edge cases, altered or generalized inputs, and any unused input fields or remaining failures—do not weaken a check or hardcode outputs to make it pass; fix the underlying artifact and re-verify before replying with your final summary.";
+pub(crate) const SELF_VERIFY_DIRECTIVE: &str = "Before finishing, re-read every requirement and edge case in the original task instruction against your actual workspace files and outputs. Run a concrete programmatic verification check covering edge cases you have not yet tested; if anything fails or is missing, fix it and re-verify before replying with your final summary.";
 
 /// Mid-run verification nudge state (Full incentives only): nudges used
 /// (cap [`VERIFY_NUDGE_CAP`]), edits at the last nudge (a second declare
