@@ -1,6 +1,6 @@
 # Session handoff · 2026-11-29
 
-## Pick up here: 4-holdout confirmation gate complete (`1/3` vs `1/3`, `¥55.45 CNY` left); `--self-verify on` stays validated opt-in
+## Pick up here: 4-holdout confirmation gate complete (4/4 SV graded: `1/4` vs `1/4`, `77/81` vs `77/81`, `¥53.01 CNY` left); `--self-verify on` stays validated opt-in
 
 Phase 1 + Phase 1b (container hygiene, warm review, and relaxed caps) and Phase 2 (Control ×2, `review_v2`, `self_verify`, and residual-miss WAL audit on the 9-task dev slice) completed cleanly:
 
@@ -23,7 +23,7 @@ Phase 1 + Phase 1b (container hygiene, warm review, and relaxed caps) and Phase 
   - Owner directive (`2026-11-26`): tokens-per-solved-task is **uncapped** during capability discovery (`AGENTS.md`, `research/DECISIONS.md`, `docs/decisions.md`, `docs/roadmap.md`, `docs/research-next-steps.md`); still log token and live CNY/USD ratios under hard campaign/trial balance caps.
   - Corrected `docs/experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md:24` to match `run_ablation.py` (`openai/deepseek-flash`, `budget_steps=200`, `budget_actions=400`, `budget_usd=0.80`, `budget_wallclock_secs=7200`, `observation_keep=1000`, `thinking_keep=1000`, `rollback_scope="all"`).
 
-### Pick up next (Phase 2 + 4-holdout gate complete; `¥55.45 CNY` left)
+### Pick up next (Phase 2 + 4/4 graded holdout gate complete; `¥53.01 CNY` left)
 
 1. **Completed Phase 2 & holdout experiments ([Control vs `review_v2`](docs/experiments/2026-11-27-tb41-phase2-control-and-review.md), [Control WAL audit](docs/experiments/2026-11-27-tb41-phase2-wal-audit.md), [`--self-verify on` Phase 2C](docs/experiments/2026-11-27-tb41-phase2c-self-verify.md), [`control_r2` resample](docs/experiments/2026-11-28-tb41-phase2-resample-control.md), [`self_verify_v2`](docs/experiments/2026-11-28-tb41-phase2-self-verify-v2.md), [4-holdout gate](docs/experiments/2026-11-29-tb41-holdout-self-verify.md)):**
    - **Oracle expansion (`3/6`):** added **`layout-config-recreation2`** (`9/9`), **`freecad-platform-drawing`** (`3/3`), and **`intrastat-meldung`** (`47/47`) to the 6 base dev tasks (`9` dev tasks total; `target/tb41-slice-preflight-20261126/expanded-dev-candidates.json`).
@@ -34,14 +34,14 @@ Phase 1 + Phase 1b (container hygiene, warm review, and relaxed caps) and Phase 
    - **Phase 2 `self_verify_v2` (`e830230`, `runtime-bundle-c6c41771628ca956`, `6` non-visual dev tasks, `¥6.20`):** **`1/6` solves** (`payments` `3/3` `1.0`, `2/2` causal SV), `133/161` (`82.6%`), `705t`, `98.39%` cache, `0` `/shared` denials (`28` calls, `intrastat` `45/47`), `¥85.70 → ¥79.50 CNY`. Lost to `self_verify` v1 (`138/161` `85.7%`, `477t`, `¥3.89`), so `SELF_VERIFY_WORKFLOW_LINE` + verbose `SELF_VERIFY_DIRECTIVE` were reverted back to `ae7516a` (v1) while keeping `"/shared"` in Harbor `allow_paths`.
 2. **Zero-spend Phase 2C residual-miss WAL audit completed ([2026-11-28-tb41-phase2c-residual-miss-audit](docs/experiments/2026-11-28-tb41-phase2c-residual-miss-audit.md)):**
    - Audited all `5` non-visual misses (`$0.00` spent): post-hold `verify_full.py` caught both real `intrastat-meldung` bugs (`M-063`, `M-038`) *after* immutable `POST /submit` (`+ /shared` `allow_paths` denial); `bun-sourcemap-leak` kept `server-entry.js` & manifest shortcuts; `heat-pump-warranty` had PNG scan OCR friction + circular `final_check.py`; `cargo-flight-dispatch` (`8/8` invariant) & `foodstuff-beta-activity` (`6/6` at `10/13`, `12/13` in `C2`) reflect domain physics/radiochemistry limits.
-3. **4-holdout confirmation gate completed (`2026-11-29`, [2026-11-29-tb41-holdout-self-verify](docs/experiments/2026-11-29-tb41-holdout-self-verify.md)):**
-   - Free `$0.00` oracles cleared `coq-block-bound` (`1.0`) and `vf2-speedup-networkx` (`1.0`). Counterbalanced `8`-trial Control vs `--self-verify on` (v1) on `runtime-bundle-97f88014c62dc1f2` (`allow_paths` incl. `/shared`, `¥23.01 CNY` incl. `¥1.70` reboot orphan Trial 3) tied at **`1/3` vs `1/3`** graded solves (`2/13` vs `2/13` across dev + holdout): causal post-hold `vf2-speedup-networkx` win (`0 → 1`, `60/60` in `64.8s` vs Control `59/60` `900s` timeout by catching missing `vf2pp_all_graph_isomorphisms`) vs `kv-live-surgery` (`1.0` `6/6` Control `epoll` vs `4/6` SV buffered-I/O + post-hold live `:9000` stress), `pretrain-shard-corruption` SV `600s` `VerifierTimeoutError`, and `coq-block-bound` (`2/3` tie). `--self-verify on` remains **validated opt-in** (`self_verify: bool = False`).
-4. **Next options (`¥55.45 CNY` remaining):**
-   - Optional warmed retry of `pretrain-shard-corruption` (`self_verify`) to clear the `600s` verifier timeout (`~¥1.6–2 CNY`), or explore the next capability lever (pre-hold algorithm/domain selection & live-service verification guardrails), or pause here.
+3. **4-holdout confirmation gate completed (`4/4` SV graded, `2026-11-29`, [2026-11-29-tb41-holdout-self-verify](docs/experiments/2026-11-29-tb41-holdout-self-verify.md)):**
+   - Free `$0.00` oracles cleared `coq-block-bound` (`1.0`) and `vf2-speedup-networkx` (`1.0`). Paired Control vs `--self-verify on` (v1) on `runtime-bundle-97f88014c62dc1f2` (`allow_paths` incl. `/shared`, `¥25.45 CNY` total incl. `¥1.70` reboot orphan Trial 3, `¥3.60` Trial 3 cold verifier build timeout, and `¥2.30` warm `pretrain` SV retry recovered cleanly from live container at `$0.00` extra LLM spend) tied symmetrically at **`1/4` vs `1/4`** solves and **`77/81` vs `77/81`** CTRF subtests (`2/13` vs `2/13` across all 13 dev + holdout tasks): causal post-hold `vf2-speedup-networkx` win (`0 → 1`, `60/60` in `64.8s` vs Control `59/60` `900s` timeout by catching missing `vf2pp_all_graph_isomorphisms`) and `pretrain-shard-corruption` `11/12` (`+1` vs Control `10/12`, clean from-scratch rerun post-hold) vs `kv-live-surgery` (`1.0` `6/6` Control `epoll` vs `4/6` SV buffered-I/O + post-hold live `:9000` stress), and `coq-block-bound` (`2/3` tie). `--self-verify on` remains **validated opt-in** (`self_verify: bool = False`).
+4. **Next options (`¥53.01 CNY` remaining):**
+   - Explore the next capability lever (e.g., guardrails against post-hold live-service interference, pre-hold algorithm/domain hints, or selective test-time compute) or pause paid TB4.1 runs here.
 
-### Live state (2026-11-29 09:00 UTC+8, DeepSeek weekend OFF-PEAK until Mon `09:00 UTC+8`)
+### Live state (2026-11-29 16:00 UTC+8, DeepSeek weekend OFF-PEAK until Mon `09:00 UTC+8`)
 
-1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥55.45 CNY`**. `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
+1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥53.01 CNY`**. `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
 2. **Off-peak schedule (`api-docs.deepseek.com`):** Peak Mon–Fri `01:00–04:00 UTC` (09:00–12:00 UTC+8) and `06:00–10:00 UTC` (14:00–18:00 UTC+8); **50% off all other hours (incl. all weekend)**.
 3. **Active policy:** Tokens-per-solved **uncapped** during capability discovery (`2026-11-26`); drop `--shell on` (`0` gain) and `--review on` (`0/9` vs `1/9`) as defaults; retain `--self-verify on` as a **validated opt-in flag** (`self_verify: bool = False`, not default); Harbor discovery defaults remain `Phase 1b` + `/shared` (`inherit_env=True`, `head-tail`, `errors`, `minimal`, `workdir="auto"`, `allow_paths=["/workspace", "/output", "/data", "/shared"]`, `budget_usd=2.0`, `400`/`800`, `exec_timeout_secs=600`, `same_action_cycles=10`) while host `rof run` safety defaults stay strict; keep `deepseek-v4-pro` excluded.
 4. **Frozen bundles & verification:**
@@ -50,7 +50,7 @@ Phase 1 + Phase 1b (container hygiene, warm review, and relaxed caps) and Phase 
    - Phase 2 `self_verify_v2` archived bundle (`e830230`): `target/phase2-self-verify-v2-20261128/rof` (SHA-256 `c6c41771628ca9560b1935e937289d64bd88dc8824724f2edecc54955991357c`, `runtime-bundle-c6c41771628ca956`).
    - Active ledgers & logs: `target/tb41-holdout-20261128/` (`ledger.jsonl`, `holdout.log`, `run_holdout.py`), `target/tb41-phase2-20261126/` (`ledger.jsonl`, `phase2-*.log`, `run_phase2.py`). Prior raw ledgers kept (`jobs/` cleaned for disk headroom): `target/tb41-ablation-20261126/`, `target/tb41-slice-preflight-20261125/slice-manifest.json`, `target/tb41-floor-20261125/`.
 
-Disk: `/var/lib/docker` (`/mnt/models` volume) **`22G` free** (`51%` used); `/` **`18G` free** (`87%` used). Build with `CARGO_INCREMENTAL=0`.
+Disk: `/var/lib/docker` (`/mnt/models` volume) **`22G` free** (`51%` used); `/` **`17G` free** (`88%` used). Build with `CARGO_INCREMENTAL=0`.
 
 ## Earlier 2026-11-26 (WAL audit & dev ablation)
 
