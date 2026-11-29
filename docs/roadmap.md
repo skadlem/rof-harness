@@ -6,29 +6,43 @@ Ordered and spend-gated plan of open work. Decision records and measurements liv
 
 ## Open work (ordered)
 
-1. **TB4.1 CPU capability loop (`0/48` at 300k → `1/3` floor → `+9` subtests `--self-verify on` + WAL audit, 2026-11-25..26):**
+1. **TB4.1 CPU capability loop (`0/48` at 300k → `1/3` floor → Phase 1+1b & Phase 2 dev → 4-holdout gate `2/13` vs `2/13`, 2026-11-25..29):**
    [2026-11-25-tb41-option-screen](experiments/2026-11-25-tb41-option-screen.md),
    [2026-11-25-tb41-uncapped-calib](experiments/2026-11-25-tb41-uncapped-calib.md),
    [2026-11-25-tb41-offpeak-streaming](experiments/2026-11-25-tb41-offpeak-streaming.md),
    [2026-11-25-tb41-floor-and-trace-audit](experiments/2026-11-25-tb41-floor-and-trace-audit.md),
-   [2026-11-26-tb41-dev-ablation-self-verify-shell](experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md), and
-   [2026-11-26-tb41-ablation-wal-audit](experiments/2026-11-26-tb41-ablation-wal-audit.md).
+   [2026-11-26-tb41-dev-ablation-self-verify-shell](experiments/2026-11-26-tb41-dev-ablation-self-verify-shell.md),
+   [2026-11-26-tb41-ablation-wal-audit](experiments/2026-11-26-tb41-ablation-wal-audit.md),
+   [2026-11-27-tb41-phase2-control-and-review](experiments/2026-11-27-tb41-phase2-control-and-review.md),
+   [2026-11-27-tb41-phase2-wal-audit](experiments/2026-11-27-tb41-phase2-wal-audit.md),
+   [2026-11-27-tb41-phase2c-self-verify](experiments/2026-11-27-tb41-phase2c-self-verify.md),
+   [2026-11-28-tb41-phase2c-residual-miss-audit](experiments/2026-11-28-tb41-phase2c-residual-miss-audit.md),
+   [2026-11-28-tb41-phase2-resample-control](experiments/2026-11-28-tb41-phase2-resample-control.md),
+   [2026-11-28-tb41-phase2-self-verify-v2](experiments/2026-11-28-tb41-phase2-self-verify-v2.md), and
+   [2026-11-29-tb41-holdout-self-verify](experiments/2026-11-29-tb41-holdout-self-verify.md).
    Plumbing landed in `bd482ba` + `47e9811` (uncapped tokens, USD spend cap, omitted `max_tokens`,
    384K ceiling, SSE per-chunk idle timeout, `usage_unknown` propagation, Harbor `stream`), `e5684fb`
-   (opt-in `--budget-wallclock-secs` and `--self-verify on|off`), and `bd57f48` (`harbor_rof.py`
-   `stdout=None` guard). Off-peak floor pass hit **98.6% cache hit** and **`1/3` graded solves**
-   (`payments-pipeline-fix` **1.0** `3/3`). On the authorized Pi key (`¥7.93 CNY` spent, **`¥143.01 CNY`**
-   live remaining, `.env.deepseek` `$0.14 USD`, campaign live `~$6.26 USD`), the 3-arm off-peak ablation
-   completed `12/12` clean trials on Tasks 1–4 (`0/4` solves) and stopped at `14/15` on `2` PID-1
-   `supervisord` container-kills in `payments-pipeline-fix`: `--shell on` gave `0` subtest gain (`82/111`,
-   `1.73×` CNY) while `--self-verify on` gave `+9` (`91/111`). Zero-spend WAL audit (`100%` parity)
-   showed `bun` `+7` was real post-hold editing (`seq=330, 333`), `heat-pump` `+2` was `92 s` pre-hold
-   variance, `cargo` (`8,629.6 > 8,600` MTOW) & `foodstuff` never edited post-hold, and Tasks 1–4 had
-   **`0/74` reverted edits** (`57/74` read-only `exec` rollbacks) and **`0/61` hidden error tails** —
-   proving `--exec-output head-tail` + `--rollback-scope errors` + `--workflow minimal` non-causal on
-   Tasks 1–4 (do NOT spend CNY testing them there). Defaults unchanged; `4` holdouts untouched. Next:
-   zero-spend read-only `ROLLBACK_NOTICE` + `/output`/`/workspace` tool-root hygiene fixes, then decide
-   next capability lever before spending remaining `¥143.01 CNY`.
+   (opt-in `--budget-wallclock-secs` and `--self-verify on|off`), `bd57f48` (`harbor_rof.py`
+   `stdout=None` guard), `ae7516a` (Phase 1+1b: zero-change rollback suppression, `workdir="auto"`,
+   repeatable `--allow-path`, `--inherit-env`, `VIEW_CAP`/`OUT_CAP`/`EXEC_TIMEOUT` lifts,
+   `--same-action-cycles`, warm adversarial `--review on`), and `60c02c8` (`REVIEW_MAX_CALLS = 48`
+   + forced toolless final verdict). Earlier 4-task ablation + WAL audit (`12/12` clean) proved
+   `--shell on` gave `0` subtest gain (`82/111`, `1.73×` CNY) and `--exec-output head-tail` +
+   `--rollback-scope errors` + `--workflow minimal` non-causal on Tasks 1–4 (`0/74` reverted edits,
+   `0/61` hidden error tails). On the expanded 9-task dev slice, Phase 2A Control scored **`1/9`
+   solves / `144/179` subtests** (resampled `control_r2`: **`1/9` solves / `147/176`** graded),
+   `review_v2` scored **`0/9` solves / `146/179`** (warm `--review on` stays off), and
+   `--self-verify on` (v1) scored **`1/9` solves / `152/179`** (`+8` vs Control Run 1, causal
+   `payments-pipeline-fix` `1.0`); `self_verify_v2` (`e830230`) scored `1/6` (`133/161` vs v1
+   `138/161`) and was reverted in `58588e4` to v1 while keeping `"/shared"` in Harbor `allow_paths`.
+   On the paired **4-holdout confirmation gate**, Control and `--self-verify on` (v1) tied
+   symmetrically at **`1/4` vs `1/4` solves** and **`77/81` vs `77/81` subtests** (`2/13` vs `2/13`
+   combined across all 13 dev + holdout tasks: causal SV `vf2-speedup-networkx` `0 → 1` and
+   `pretrain-shard-corruption` `11/12` vs Control `kv-live-surgery` `6/6` `1.0`). Decision: retain
+   `self_verify: bool = False` as a **validated opt-in flag**, not Harbor default. Remaining budget:
+   **`¥53.01 CNY`** on Pi key (`.env.deepseek` `$0.14 USD`). Next: choose the next capability lever
+   (e.g., guardrails against post-hold live-service interference, pre-hold algorithm/domain hints, or
+   selective test-time compute) or pause paid TB4.1 runs.
 2. **Phased capability sequence (2026-11-11):**
    [capability-phases](superpowers/plans/2026-11-11-capability-phases.md). Phases 0–4 landed
    locally and opt-in ([phase-0-2](phase-0-2-implementation.md),

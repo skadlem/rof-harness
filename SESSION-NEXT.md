@@ -141,9 +141,9 @@ every task at 9 concurrent but worked cleanly at 1 concurrent. Gemini Hydrogen a
 
 ## Repository
 
-- `master` is pushed to `origin/master` through the 2026-11-25 streaming/calibration handoff
-  (`bd482ba`, `256bdc2`, `47e9811`, `bdef143` + this handoff). CI's stale-reference guard skips
-  `docs/`, `SESSION-NEXT.md`, and `NOTES_FOR_PI.md`. `goose/` is an untracked separate repo.
+- `master` is pushed to `origin/master` through the 2026-11-29 4-holdout confirmation gate
+  (`6c3bd2e` + roadmap sync). CI's stale-reference guard skips `docs/`, `SESSION-NEXT.md`, and
+  `NOTES_FOR_PI.md`. `goose/` is an untracked separate repo.
   Open from housekeeping: parked Slice A roadmap items (drop or keep?) and the unverified
   "20 driver invocations" line in `decisions.md`.
 - Run adapter tests with Harbor's Python from `tools/` (`19/19` `test_harbor_rof.py` + `25/25`
