@@ -1,9 +1,13 @@
-# Session handoff · 2026-12-01
+# Session handoff · 2026-12-02
 
-## Pick up here: Phase 0 WAL audit & 6-holdout preflight + Phase 1 opt-in flags ready (`¥46.24 CNY` untouched)
+## Pick up here: Phase 3 Arm 1B 3-task screen stopped before Holdout (`1/2` native, `payments 1.0`, `¥2.60`, `¥43.64 CNY` left)
 
-Phase 0 (`$0.00` / `¥0.00` LLM spend) and Phase 1 implementation (`openai/deepseek-flash` single-model only) completed and verified locally, reserving the live **`¥46.24 CNY`** Pi balance untouched for sequential off-peak Phase 3 TB4.1.0 trials:
+Phase 3's budget-capped 3-task bundle-first screen (`--arm arm1b`: `--tool-return-shapes on --honesty-clause on --post-edit-check on`, `openai/deepseek-flash`, off-peak) completed cleanly (`$2.60` -> **`¥2.60 CNY`** live spent, `0` leaks) alongside Phase 0 (`$0.00`) and Phase 1 (`c80503a`):
 
+- **Phase 3 `arm1b` 3-task dev screen ([2026-12-02-tb41-phase3-arm1b-dev3](docs/experiments/2026-12-02-tb41-phase3-arm1b-dev3.md)):**
+  - Native graded (`2/3`): **`1/2` solves** (**`payments-pipeline-fix` `3/3 1.0`** in `187t`, `¥1.85`, primary pass with `supervisorctl` restarts and zero `--self-verify`; `intrastat-meldung` `43/47` in `76t`, `¥0.55`, hit `POST /submit-to-portal` before full reconciliation), **`46/50` (`92.0%`)**, `98.77%` cache, `126.36` `in/out`, `¥2.40 CNY`.
+  - `bun-sourcemap-leak`: completed `agent` cleanly (`30t`, `¥0.20`, `exit=0`, `Passed`, `pec=1`), hit cold-build `VerifierTimeoutError` (`600.0s`) on `_separate_verifier_env`, and graded **`28/37` (`reward=0.0`)** via separate `$0.00` artifact replay (`663s` wall, `0` exceptions; `run_phase3.py` updated with `environment_build_timeout_multiplier=3.0` + `.rof-events.jsonl` `Attempt` `post_edit_checks` parsing).
+  - Combined 3-task total (incl. replay): **`1/3` solves, `74/87` (`85.1%`)** (`293t`, `98.66%` cache, `115.57` `in/out`, `1.55` `unc/out`, `pec=9`, **`¥2.60 CNY`**), vs Control Run 1 (`0/3`, `73/87`, `¥1.92`) and `--self-verify on` v1 (`1/3`, `80/87`, `¥2.56`). **Stopped before Holdout; all 3 Phase 1 flags remain opt-in (`default off`).**
 - **Phase 0 offline WAL & permutation audit ([2026-12-01-tb41-wal-taxonomy-audit](docs/experiments/2026-12-01-tb41-wal-taxonomy-audit.md)):**
   - Verified **`53/54`** ledger rows (`53/53` executed trials) and **`56` complete WAL pairs** on disk (`112` `.jsonl` files, `0` parse errors on `\n`-delimited lines, **`0` accesses or writes to `/tests`, `/verifier`, or `solution/`**).
   - Taxonomy across `13` tasks (`9` dev + `4` holdout): **`6/13` tasks (`6/11` Control Run 1 misses)** = **`insufficient validation`** (`payments-pipeline-fix`, `bun-sourcemap-leak`, `cargo-flight-dispatch`, `intrastat-meldung`, `heat-pump-warranty`, `vf2-speedup-networkx`), **`4/11`** `wrong/incomplete fix`, **`1/11`** `loop/budget`, **`0/13`** `mislocalization`.
@@ -22,19 +26,20 @@ Phase 0 (`$0.00` / `¥0.00` LLM spend) and Phase 1 implementation (`openai/deeps
   - `--honesty-clause on|off` (`RunConfig.honesty_clause`, default `false`): adds a static `--- grounding` section in the system prompt prefix forbidding fabricated file paths, symbols, and checks.
   - `--post-edit-check on|off` (`RunConfig.post_edit_check`, default `false`): injects a throttled ephemeral `user` verification nudge after source edits (`cap=4`, `stride=3`, skipped on rollback, suppressed under `--self-verify` hold, disabled during `--review on`, logs `post-edit-check-delivered`).
   - Verification gates green: `tools-std` (`83` unit + `32` `experimental`), `agent-loop` (`155`), `rof` (`74` unit + `1` `build_provenance`), `clippy --tests -- -D warnings`, `rustfmt --check`, `49` Harbor Python `unittest` cases, and `sh .git/hooks/pre-commit`.
-- **Frozen Phase 3 bundle & sequential runner (`¥0.00` spent):**
+- **Frozen Phase 3 bundle & sequential runner (`c80503a`):**
   - Frozen bundle: `target/phase3-runtime-20261201/rof` (SHA-256 `3de32e770288cf935395f16d8c786fcd6676b5b5e45dc8305e6280288d64bf71`, `RofAgent.version()` = **`runtime-bundle-3de32e770288cf93`**).
-  - Runner: `target/tb41-phase3-20261201/run_phase3.py` (strictly sequential, UTC+8 peak guard, logs `os.getloadavg()` and `prefill_per_output` / `uncached_per_output`, points to `target/phase3-runtime-20261201/` and `fresh-holdout-manifest.json`); `--dry-run` verified cleanly across `control`, `arm1a`, `arm1b`, and `holdout` (`12` scheduled rows).
+  - Runner: `target/tb41-phase3-20261201/run_phase3.py` (strictly sequential, UTC+8 peak guard, `environment_build_timeout_multiplier=3.0`, logs `os.getloadavg()`, `prefill_per_output` / `uncached_per_output`, and `.rof-events.jsonl` `Attempt` `post_edit_checks`); `--dry-run` verified across `control`, `arm1a`, `arm1b`, and `holdout` (`12` scheduled rows).
 
-### Live state (2026-12-01, DeepSeek off-peak outside Mon–Fri `09:00–12:00` / `14:00–18:00 UTC+8`)
+### Live state (2026-12-02 02:55 UTC+8, DeepSeek off-peak outside Mon–Fri `09:00–12:00` / `14:00–18:00 UTC+8`)
 
-1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥46.24 CNY`** (untouched). `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
-2. **Disk headroom:** `/` **`4.8G` free** (`97%` used on `/dev/nvme0n1p8`); `/var/lib/docker` **`27G` free** (`41%` used on `/dev/nvme0n1p9`). Always build with **`CARGO_INCREMENTAL=0`**.
-3. **Pick up next (when authorized for paid off-peak TB4.1 runs):**
-   - Run Phase 3 dev arms sequentially with `target/tb41-phase3-20261201/run_phase3.py --arm arm1a` vs `--arm arm1b` vs `--arm control` off-peak (`openai/deepseek-flash`), then run the winning arm against `control` via `--arm holdout` (`--winner-arm arm1a|arm1b`) on the 6 frozen holdout tasks in `fresh-holdout-manifest.json`.
+1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥43.64 CNY`** (after `¥2.60 CNY` Phase 3 `arm1b` 3-task screen). `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
+2. **Disk headroom:** `/` **`13G` free** (`91%` used on `/dev/nvme0n1p8`); `/var/lib/docker` **`24G` free** (`46%` used on `/dev/nvme0n1p9`). Always build with **`CARGO_INCREMENTAL=0`**.
+3. **Pick up next (awaiting owner direction; `¥43.64 CNY` reserved):**
+   - Option A (attribution check, `~¥1.5–¥2.0`): isolate `payments-pipeline-fix` under `arm1a` (`--tool-return-shapes on --honesty-clause on` only) or `control` to test whether `payments 1.0` was causal (`arm1a`/`arm1b`) vs baseline variance before closing Phase 3.
+   - Option B (runtime cost reduction): test `--thinking-keep N` / `--collapse-hysteresis H` on dev to shrink cached `O(T²)` prefill (`115.57x–178.25x`).
 4. **Prior frozen bundles & active ledgers:**
    - Phase 1+1b Control (`ae7516a`): `target/phase1-runtime-20261126/rof` (`runtime-bundle-97f88014c62dc1f2`); Phase 2B `review_v2` (`60c02c8`): `target/phase2-review-v2-20261127/rof` (`runtime-bundle-f2bd2865ba17ff35`); Phase 2 `self_verify_v2` (`e830230`): `target/phase2-self-verify-v2-20261128/rof` (`runtime-bundle-c6c41771628ca956`); Phase 3 (`target/phase3-runtime-20261201/rof`): `runtime-bundle-3de32e770288cf93`.
-   - Active ledgers/logs: `target/tb41-phase3-20261201/`, `target/tb41-holdout-preflight-20261201/fresh-holdout-manifest.json`, `target/tb41-holdout-20261128/`, `target/tb41-phase2-20261126/`.
+   - Active ledgers/logs: `target/tb41-phase3-20261201/` (`ledger.jsonl`, `phase3-arm1b-dev3.log`, `replay_bun_artifact.py`, `run_phase3.py`), `target/tb41-holdout-preflight-20261201/fresh-holdout-manifest.json`, `target/tb41-holdout-20261128/`, `target/tb41-phase2-20261126/`.
 
 ## Earlier 2026-11-27..29 (Phase 1+1b, Phase 2 Dev & 4-Holdout Gate)
 
