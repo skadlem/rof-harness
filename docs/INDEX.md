@@ -144,6 +144,11 @@ Never edit these; record conclusions in decisions. Paper notes: [research/papers
 - [lit-2026-11-tools-inference](../research/lit-2026-11-tools-inference.md) — LANE C — TOOLS, EXECUTION ENVIRONMENTS, AND INFERENCE-SIDE ECONOMICS — papers 2026-09 .. 2026-11 · **read with lit-2026-11-ERRATA**
 - [lit-sweep-2026-10-19](../research/lit-sweep-2026-10-19.md) — Literature sweep 2026-10-19 — synthesis and decision
 - [lit-sweep-2026-11-14](../research/lit-sweep-2026-11-14.md) — Literature sweep 2026-11-14 — no paper shows subagents lifting a weak model at matched tokens
+- [lit-2026-11-29-SYNTHESIS](../research/lit-2026-11-29-SYNTHESIS.md) — Literature synthesis 2026-11-29 (Oct–Nov 2026, 102 new papers: 25 `[FT]` + 77 `[AB]`) — fresh-context L3 review, dependency/constraint checks, and cache break-even rules
+- [lit-2026-11-29-harness-loop](../research/lit-2026-11-29-harness-loop.md) — Lane 1 (2026-11-29): verification layers, stopping, stateful recovery, test-time compute, harness adaptation (`6 [FT]`)
+- [lit-2026-11-29-context-memory](../research/lit-2026-11-29-context-memory.md) — Lane 2 (2026-11-29): prefix-cache cost reversal, folding vs compaction, verbatim retention, repo memory (`7 [FT]`)
+- [lit-2026-11-29-tools-execution](../research/lit-2026-11-29-tools-execution.md) — Lane 3 (2026-11-29): return-shape specs, silent truncation fabrication, TB serving & TideSand contention (`6 [FT]`)
+- [lit-2026-11-29-eval-benchmarks](../research/lit-2026-11-29-eval-benchmarks.md) — Lane 4 (2026-11-29): TB/Harbor underspecification & dependency audits, SplitBench, continuous metrics, permutation nulls (`7 [FT]`)
 - [miss-diagnosis-2026-11-15-dna-assembly](../research/miss-diagnosis-2026-11-15-dna-assembly.md) — Full per-run read of `dna-assembly` behind the miss diagnosis (oracle solution read; task contaminated)
 - [miss-diagnosis-2026-11-15-dna-insert](../research/miss-diagnosis-2026-11-15-dna-insert.md) — Full per-run read of `dna-insert` behind the miss diagnosis (oracle solution read; task contaminated)
 - [miss-diagnosis-2026-11-15-make-mips-interpreter](../research/miss-diagnosis-2026-11-15-make-mips-interpreter.md) — Full per-run read of `make-mips-interpreter` behind the miss diagnosis (oracle solution read; task contaminated)
