@@ -19,6 +19,7 @@ impl Tool for TestTool {
             description: policy_wording(
                 &self.policy,
                 "run an allowlisted check, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. Report a PASS/FAIL verdict.",
+                " Returns 'PASS: <cmd>' or 'FAIL: <cmd>' followed by condensed stdout/stderr; output over 32k chars ends with [truncated] — never assume truncated output passed.",
             ),
             schema: cmd_schema(),
         }

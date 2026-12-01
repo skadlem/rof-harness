@@ -183,6 +183,10 @@ pub struct RunConfig {
     pub budget_requests: bool,
     /// Opt-in one-shot in-context self-verification hold before Done (default false).
     pub self_verify: bool,
+    /// Opt-in static grounding/honesty clause in the cached system prefix.
+    pub honesty_clause: bool,
+    /// Opt-in post-edit check directive after settled edit batches.
+    pub post_edit_check: bool,
 }
 
 impl Default for RunConfig {
@@ -213,6 +217,8 @@ impl Default for RunConfig {
             stall_threshold: 0,
             budget_requests: false,
             self_verify: false,
+            honesty_clause: false,
+            post_edit_check: false,
         }
     }
 }
@@ -360,6 +366,7 @@ struct BatchReport {
     hunks: Vec<(String, bool)>,
     batch_failed: bool,
     check_failed: bool,
+    rolled_back: bool,
     snap: BatchSnapshot,
 }
 
@@ -858,6 +865,11 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
                 .messages
                 .iter()
                 .any(|m| m.content == crate::request::READ_STREAK_DIRECTIVE);
+        let post_edit_delivered = self.state.experiment.post_edit_pending
+            && req
+                .messages
+                .iter()
+                .any(|m| m.content == crate::request::POST_EDIT_CHECK_DIRECTIVE);
         // The request (including any peeked hold row) reached the
         // provider: consume the hold now. A provider Err below keeps
         // it armed for the in-step retry.
@@ -883,6 +895,22 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
             self.record(
                 ItemKind::Attempt {
                     error: format!("streak-delivered id=read-streak-1 step={}", self.state.step),
+                    will_retry: false,
+                },
+                None,
+            )
+            .await?;
+        }
+        if post_edit_delivered {
+            self.state.experiment.post_edit_pending = false;
+            self.state.experiment.post_edit_fires += 1;
+            self.state.experiment.post_edit_last_edits = self.state.edits;
+            self.record(
+                ItemKind::Attempt {
+                    error: format!(
+                        "post-edit-check-delivered count={} edits={} step={}",
+                        self.state.experiment.post_edit_fires, self.state.edits, self.state.step
+                    ),
                     will_retry: false,
                 },
                 None,
@@ -1397,6 +1425,7 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
         // baseline already committed the proven prefix.
         // Zero-change suppression: a failed batch that changed no file has
         // nothing to revert, so it gets neither a rollback nor the notice.
+        let mut rolled_back = false;
         if batch_failed && has_changes {
             // Pre-effect record: the rollback destroys the batch's successful
             // edits, so the notice is durable before the tree moves.
@@ -1404,6 +1433,7 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
             // Rolled-back edits must not linger in the
             // counters: refund to the pre-batch snapshot.
             refund_batch(self.state, &batch_snap);
+            rolled_back = true;
             // Not counted in AblationMetrics.rollbacks: this
             // legacy rollback is pre-gate and identical in all
             // ablation arms. rollbacks = GATE interventions
@@ -1414,6 +1444,7 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
             hunks,
             batch_failed,
             check_failed,
+            rolled_back,
             snap: batch_snap,
         })
     }
@@ -1429,6 +1460,7 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
             hunks,
             batch_failed,
             check_failed,
+            mut rolled_back,
             snap,
         } = report;
         let observation = if batch_failed || check_failed {
@@ -1468,6 +1500,21 @@ impl<P: LlmClient> RunCtx<'_, '_, P> {
                 // (`Partial` keeps its prefix, so its
                 // counters stand.)
                 refund_batch(self.state, &snap);
+                rolled_back = true;
+            }
+        }
+        if !rolled_back {
+            if self.state.verify.verified_since_write {
+                self.state.experiment.post_edit_pending = false;
+            } else if self.cfg.post_edit_check
+                && self.state.edits > 0
+                && self.state.experiment.post_edit_fires < crate::request::POST_EDIT_CHECK_CAP
+                && (self.state.experiment.post_edit_fires == 0
+                    || self.state.edits
+                        >= self.state.experiment.post_edit_last_edits
+                            + crate::request::POST_EDIT_CHECK_STRIDE)
+            {
+                self.state.experiment.post_edit_pending = true;
             }
         }
         self.settle_terminal(false)

@@ -14,11 +14,17 @@ pub struct ExecTool {
 #[async_trait]
 impl Tool for ExecTool {
     fn definition(&self) -> ToolDefinition {
+        let return_shape = if self.policy.head_tail_output {
+            " Returns stdout, plus stderr under a [stderr] header when non-empty. Non-zero exit starts with [exit N] (or [killed by signal]) and still returns command output; timeouts return partial output. Output over 32k chars keeps head and tail with an omission marker and ends with [truncated] — never assume truncated output passed."
+        } else {
+            " Returns stdout, plus stderr under a [stderr] header when non-empty. Non-zero exit appends [exit N] (or [killed by signal]) and still returns command output. Output over 32k chars is cut and ends with [truncated] — never assume truncated output passed."
+        };
         ToolDefinition {
             name: TOOL_EXEC.to_string(),
             description: policy_wording(
                 &self.policy,
                 "run one allowlisted command, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. For scripts, write a file under the tool root, then execute it.",
+                return_shape,
             ),
             schema: cmd_schema(),
         }

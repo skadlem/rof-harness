@@ -80,6 +80,7 @@ fn policy_for(args: &Args) -> tools_std::Policy {
         allow_any_cmd: args.exec_policy == tools_std::ExecPolicy::Any,
         exec_wrap: args.exec_wrap.clone(),
         head_tail_output: args.head_tail_output,
+        describe_returns: args.tool_return_shapes,
         ..tools_std::Policy::for_root(args.workdir.clone())
     };
     if let Some(secs) = args.exec_timeout_secs {
@@ -404,6 +405,7 @@ async fn run_fresh_phase<P: LlmClient>(
         cfg.incentives = agent_loop::IncentivesLevel::Contract;
         cfg.steer = false;
         cfg.proof_cmd = None;
+        cfg.post_edit_check = false;
     }
     let outcome = agent_loop::run(
         &mut stage_state,

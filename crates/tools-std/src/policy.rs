@@ -71,6 +71,10 @@ pub struct Policy {
     /// first line, head+tail kept around an omission marker, and partial
     /// output returned on timeout. `false` keeps the legacy head cut.
     pub head_tail_output: bool,
+    /// Append exact return-shape clauses to `exec`/`test`/`view`/`search`
+    /// tool descriptions (`--tool-return-shapes`). `false` (default) keeps
+    /// existing descriptions byte-identical.
+    pub describe_returns: bool,
     /// Per-command execution timeout for `exec`/`test`/`shell`/`process` stdin writes.
     pub exec_timeout: Duration,
 }
@@ -91,6 +95,7 @@ impl Policy {
             allow_any_cmd: false,
             exec_wrap: None,
             head_tail_output: false,
+            describe_returns: false,
             exec_timeout: EXEC_TIMEOUT,
         }
     }

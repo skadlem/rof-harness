@@ -83,7 +83,10 @@ The current benchmark path.
   `--same-action-cycles` (default `10`), `--inherit-env on` (when
   `inherit_env=True`), and `allow_paths` (`["/workspace", "/output", "/data", "/shared"]`)
   forwarding repeatable `--allow-path DIR` (forbidding `/`, `/logs`, `/tests`);
-  opt-in `review` forwards `--review on`.
+  opt-in `review` forwards `--review on`, `self_verify` forwards
+  `--self-verify on`, `tool_return_shapes` forwards `--tool-return-shapes on`,
+  `honesty_clause` forwards `--honesty-clause on`, and `post_edit_check`
+  forwards `--post-edit-check on`.
 - Discovery defaults: `--budget-tokens 0` (uncapped), `--budget-steps 400`,
   `--budget-actions 800`, `--budget-spend-cents 200` (`$2.00` PEAK upper bound),
   `--budget-wallclock-secs 7200`, `--max-tokens 0` (omitted on wire),
@@ -140,6 +143,8 @@ declares roles (tools, optional prompt, token/step budget), limits (`max_depth`,
   six-read directive, recording crossings for control and treatment.
   `--deliverable PATH` logs named outputs still missing at step 15 (shadow);
   `--deliverable-steer on` adds one unvalidated directive.
+  `--honesty-clause on` adds a compact grounding section to the system prompt prohibiting fabricated file paths, symbols, and checks.
+  `--post-edit-check on` injects a bounded ephemeral verification nudge after source edits (`cap=4`, `stride=3`, skipped on rollback or `--self-verify` hold).
 - `tools-std` — policy-gated `view/search/edit/write/exec/test`. `exec` splits
   with POSIX quoting (no shell) and appends `[exit N]` to a non-zero exit, since
   `success` is not shown to the model; the marker is added before the
@@ -157,7 +162,8 @@ declares roles (tools, optional prompt, token/step budget), limits (`max_depth`,
   leading `/app/` to the tool root when unmatched by `root`/`extra_roots`, and
   supports opt-in `--allow-path DIR` (`Policy.extra_roots`, default empty on CLI,
   `["/workspace", "/output", "/data", "/shared"]` in Harbor) for extra container paths under
-  the same containment, `.git` write-deny, and secrets-glob rules.
+  the same containment, `.git` write-deny, and secrets-glob rules; and opt-in
+  `--tool-return-shapes on` (`Policy.describe_returns`, default false) appends deterministic return-shape metadata to `exec`/`test`/`view`/`search` tool descriptions.
 
 | crate | contents |
 |---|---|
@@ -213,8 +219,8 @@ inside the task container.
   `--budget-spend-cents 0` disables the spend cap (`--max-tokens 0|omit` omits `max_tokens` on the
   wire so the endpoint uses its native default; the overflow retry ladder raises up to
   `MAX_TOKENS_CEILING = 393_216`). `--budget-wallclock-secs N` (`N > 0`, opt-in) overrides the
-  wallclock cap. `--self-verify on` (default off, unmeasured; conflicts with `--completion-check`
-  and `--review on`) adds one in-context self-verification hold before `Done`.
+  wallclock cap. `--self-verify on` (default off, validated opt-in — not default; conflicts with
+  `--completion-check` and `--review on`) adds one in-context self-verification hold before `Done`.
 - Any explicit budget flag lifts the preset's 900s wall-clock cap to the
   LongTask 3600s allowance: the wall is the measured runaway guard for 20-step
   default batches, never part of a flagged recipe (measured 2026-10-08: v0 sweep

@@ -1816,3 +1816,457 @@ async fn deliverable_present_or_unlisted_records_nothing() {
     assert_eq!(count(&a, "deliverable-missing"), 0);
     assert_eq!(count(&m, "The required output"), 0);
 }
+
+struct PassTest;
+#[async_trait::async_trait]
+impl CoreTool for PassTest {
+    fn definition(&self) -> CoreToolDef {
+        CoreToolDef {
+            name: "test".into(),
+            description: "passing test tool".into(),
+            schema: serde_json::json!({"type": "object"}),
+        }
+    }
+    fn prepare(&self, call: &CoreToolCall) -> CoreCallStatus {
+        CoreCallStatus::Dispatch(CoreInvocation {
+            call_id: call.call_id.clone(),
+            name: call.name.clone(),
+            args: call.args.clone(),
+        })
+    }
+    async fn execute(
+        &self,
+        _inv: CoreInvocation,
+        _: CancellationToken,
+    ) -> Result<CoreToolOutcome, CoreToolError> {
+        Ok(CoreToolOutcome {
+            content: "1 passed".into(),
+            truncated: false,
+            success: true,
+        })
+    }
+}
+
+struct AbortBets;
+impl BetsHook for AbortBets {
+    fn on_post_batch(
+        &self,
+        _claim: &bets::Claim,
+        _hunks: &[(String, bool)],
+    ) -> bets::CommitVerdict {
+        bets::CommitVerdict::Aborted {
+            reason: "test abort".into(),
+        }
+    }
+}
+
+fn post_edit_registry(root: &std::path::Path) -> CoreRegistry {
+    let mut r = CoreRegistry::new(Arc::new(GrantGate::new(
+        [(
+            "agent".to_string(),
+            vec![
+                "write".to_string(),
+                "test".to_string(),
+                "boom".to_string(),
+                "read".to_string(),
+            ],
+        )]
+        .into(),
+    )));
+    r.register(Arc::new(WriteFile {
+        root: root.to_path_buf(),
+    }));
+    r.register(Arc::new(PassTest));
+    r.register(Arc::new(super::Boom));
+    r.register(Arc::new(super::FakeRead));
+    r
+}
+
+#[tokio::test]
+async fn post_edit_check_fires_on_first_edit_and_clears_on_passing_verification() {
+    // 1) First edit batch arms post_edit_pending; next request delivers it and
+    // records post-edit-check-delivered; passing test clears it cleanly.
+    let root = run_tmp("post-edit-fire-clear");
+    std::fs::write(root.join("seed.txt"), "0\n").unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let client = FakeLlm {
+        order: Default::default(),
+        requests: requests.clone(),
+        queue: Mutex::new(VecDeque::from([
+            script_resp(
+                vec![(
+                    "w1",
+                    "write",
+                    serde_json::json!({"path": "a.txt", "content": "v1\n"}),
+                )],
+                StopReason::ToolUse,
+            ),
+            script_resp(
+                vec![("t1", "test", serde_json::json!({"cmd": "pytest"}))],
+                StopReason::ToolUse,
+            ),
+            text_resp("done"),
+        ])),
+    };
+    let registry = post_edit_registry(&root);
+    let mut state = LoopState::new();
+    let mut emitter = Emitter::new();
+    let outcome = run(
+        &mut state,
+        Run {
+            provider: &client,
+            registry: &registry,
+            agent: "agent",
+            workdir: &root,
+            emitter: &mut emitter,
+            bets: &NoBets,
+            cfg: RunConfig {
+                post_edit_check: true,
+                steer: false,
+                ..RunConfig::default()
+            },
+        },
+        vec![Input::User("go".into())],
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Done), "got {outcome:?}");
+    {
+        let reqs = requests.lock().unwrap();
+        assert_eq!(reqs.len(), 3);
+        assert!(reqs[0]
+            .messages
+            .iter()
+            .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE));
+        assert_eq!(
+            reqs[1].messages.last().unwrap().content,
+            crate::request::POST_EDIT_CHECK_DIRECTIVE
+        );
+        assert_eq!(reqs[1].messages.last().unwrap().role, "user");
+        assert!(reqs[2]
+            .messages
+            .iter()
+            .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE));
+    }
+    assert!(!state.experiment.post_edit_pending);
+    assert_eq!(state.experiment.post_edit_fires, 1);
+    assert_eq!(state.experiment.post_edit_last_edits, 1);
+    assert!(state.items.iter().any(|i| matches!(
+        &i.kind,
+        ItemKind::Attempt { error, will_retry: false }
+            if error == "post-edit-check-delivered count=1 edits=1 step=2"
+    )));
+    let _ = std::fs::remove_dir_all(&root);
+
+    // 2) Same-batch [write, test] sets verified_since_write=true, so post_edit_pending stays false.
+    let root = run_tmp("post-edit-same-batch-verify");
+    std::fs::write(root.join("seed.txt"), "0\n").unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let client = FakeLlm {
+        order: Default::default(),
+        requests: requests.clone(),
+        queue: Mutex::new(VecDeque::from([
+            script_resp(
+                vec![
+                    (
+                        "w1",
+                        "write",
+                        serde_json::json!({"path": "a.txt", "content": "v1\n"}),
+                    ),
+                    ("t1", "test", serde_json::json!({"cmd": "pytest"})),
+                ],
+                StopReason::ToolUse,
+            ),
+            text_resp("done"),
+        ])),
+    };
+    let registry = post_edit_registry(&root);
+    let mut state = LoopState::new();
+    let mut emitter = Emitter::new();
+    let outcome = run(
+        &mut state,
+        Run {
+            provider: &client,
+            registry: &registry,
+            agent: "agent",
+            workdir: &root,
+            emitter: &mut emitter,
+            bets: &NoBets,
+            cfg: RunConfig {
+                post_edit_check: true,
+                steer: false,
+                ..RunConfig::default()
+            },
+        },
+        vec![Input::User("go".into())],
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Done), "got {outcome:?}");
+    {
+        let reqs = requests.lock().unwrap();
+        assert!(reqs.iter().all(|r| r
+            .messages
+            .iter()
+            .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE)));
+    }
+    assert_eq!(state.experiment.post_edit_fires, 0);
+    assert!(!state.experiment.post_edit_pending);
+    let _ = std::fs::remove_dir_all(&root);
+
+    // 3) If post_edit_pending is armed while a hold exists, a passing check batch
+    // clears post_edit_pending instead of firing later.
+    let root = run_tmp("post-edit-hold-then-verify");
+    std::fs::write(root.join("seed.txt"), "0\n").unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let client = FakeLlm {
+        order: Default::default(),
+        requests: requests.clone(),
+        queue: Mutex::new(VecDeque::from([
+            script_resp(
+                vec![("t1", "test", serde_json::json!({"cmd": "pytest"}))],
+                StopReason::ToolUse,
+            ),
+            text_resp("done"),
+        ])),
+    };
+    let registry = post_edit_registry(&root);
+    let mut state = LoopState::new();
+    state.experiment.post_edit_pending = true;
+    state.verify.hold = Some(crate::verify::VERIFY_NUDGE.into());
+    let mut emitter = Emitter::new();
+    let outcome = run(
+        &mut state,
+        Run {
+            provider: &client,
+            registry: &registry,
+            agent: "agent",
+            workdir: &root,
+            emitter: &mut emitter,
+            bets: &NoBets,
+            cfg: RunConfig {
+                post_edit_check: true,
+                steer: false,
+                ..RunConfig::default()
+            },
+        },
+        vec![Input::User("go".into())],
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Done), "got {outcome:?}");
+    let reqs = requests.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(
+        reqs[0].messages.last().unwrap().content,
+        crate::verify::VERIFY_NUDGE
+    );
+    assert!(reqs.iter().all(|r| r
+        .messages
+        .iter()
+        .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE)));
+    assert!(!state.experiment.post_edit_pending);
+    assert_eq!(state.experiment.post_edit_fires, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn post_edit_check_enforces_stride_3_and_cap_4() {
+    let root = run_tmp("post-edit-stride-cap");
+    std::fs::write(root.join("seed.txt"), "0\n").unwrap();
+    let mut queue: VecDeque<Scripted> = (1..=12)
+        .map(|i| {
+            script_resp(
+                vec![(
+                    "w",
+                    "write",
+                    serde_json::json!({"path": "a.txt", "content": format!("v{i}\n")}),
+                )],
+                StopReason::ToolUse,
+            )
+        })
+        .collect();
+    queue.push_back(text_resp("done"));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let client = FakeLlm {
+        order: Default::default(),
+        requests: requests.clone(),
+        queue: Mutex::new(queue),
+    };
+    let registry = post_edit_registry(&root);
+    let mut state = LoopState::new();
+    let mut emitter = Emitter::new();
+    let outcome = run(
+        &mut state,
+        Run {
+            provider: &client,
+            registry: &registry,
+            agent: "agent",
+            workdir: &root,
+            emitter: &mut emitter,
+            bets: &NoBets,
+            cfg: RunConfig {
+                post_edit_check: true,
+                steer: false,
+                ..RunConfig::default()
+            },
+        },
+        vec![Input::User("go".into())],
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Done), "got {outcome:?}");
+    let reqs = requests.lock().unwrap();
+    let fired_steps: Vec<usize> = reqs
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            r.messages
+                .iter()
+                .any(|m| m.content == crate::request::POST_EDIT_CHECK_DIRECTIVE)
+        })
+        .map(|(idx, _)| idx)
+        .collect();
+    assert_eq!(fired_steps, vec![1, 4, 7, 10]);
+    drop(reqs);
+    assert_eq!(state.edits, 12);
+    assert_eq!(state.experiment.post_edit_fires, 4);
+    assert_eq!(state.experiment.post_edit_last_edits, 10);
+    assert!(!state.experiment.post_edit_pending);
+    let delivered: Vec<String> = state
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            ItemKind::Attempt { error, .. } if error.starts_with("post-edit-check-delivered") => {
+                Some(error.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        delivered,
+        vec![
+            "post-edit-check-delivered count=1 edits=1 step=2",
+            "post-edit-check-delivered count=2 edits=4 step=5",
+            "post-edit-check-delivered count=3 edits=7 step=8",
+            "post-edit-check-delivered count=4 edits=10 step=11",
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn post_edit_check_does_not_fire_when_edit_batch_rolls_back() {
+    // 1) Tool error triggers rollback_tree + refund_batch.
+    let root = run_tmp("post-edit-tool-rollback");
+    std::fs::write(root.join("a.txt"), "orig\n").unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let client = FakeLlm {
+        order: Default::default(),
+        requests: requests.clone(),
+        queue: Mutex::new(VecDeque::from([
+            script_resp(
+                vec![
+                    (
+                        "w1",
+                        "write",
+                        serde_json::json!({"path": "a.txt", "content": "dirty\n"}),
+                    ),
+                    ("b1", "boom", serde_json::json!({})),
+                ],
+                StopReason::ToolUse,
+            ),
+            text_resp("done"),
+        ])),
+    };
+    let registry = post_edit_registry(&root);
+    let mut state = LoopState::new();
+    let mut emitter = Emitter::new();
+    let outcome = run(
+        &mut state,
+        Run {
+            provider: &client,
+            registry: &registry,
+            agent: "agent",
+            workdir: &root,
+            emitter: &mut emitter,
+            bets: &NoBets,
+            cfg: RunConfig {
+                post_edit_check: true,
+                steer: false,
+                ..RunConfig::default()
+            },
+        },
+        vec![Input::User("go".into())],
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Done), "got {outcome:?}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "orig\n"
+    );
+    assert_eq!(state.edits, 0);
+    assert!(!state.experiment.post_edit_pending);
+    assert_eq!(state.experiment.post_edit_fires, 0);
+    assert!(requests.lock().unwrap().iter().all(|r| r
+        .messages
+        .iter()
+        .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE)));
+    let _ = std::fs::remove_dir_all(&root);
+
+    // 2) BetsHook::on_post_batch Aborted triggers rollback_tree + refund_batch.
+    let root = run_tmp("post-edit-bets-abort");
+    std::fs::write(root.join("a.txt"), "orig\n").unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let client = FakeLlm {
+        order: Default::default(),
+        requests: requests.clone(),
+        queue: Mutex::new(VecDeque::from([
+            script_resp(
+                vec![(
+                    "w1",
+                    "write",
+                    serde_json::json!({"path": "a.txt", "content": "dirty\n"}),
+                )],
+                StopReason::ToolUse,
+            ),
+            text_resp("done"),
+        ])),
+    };
+    let registry = post_edit_registry(&root);
+    let mut state = LoopState::new();
+    let mut emitter = Emitter::new();
+    let outcome = run(
+        &mut state,
+        Run {
+            provider: &client,
+            registry: &registry,
+            agent: "agent",
+            workdir: &root,
+            emitter: &mut emitter,
+            bets: &AbortBets,
+            cfg: RunConfig {
+                post_edit_check: true,
+                steer: false,
+                ..RunConfig::default()
+            },
+        },
+        vec![Input::User("go".into())],
+        &CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(outcome, Outcome::Done), "got {outcome:?}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "orig\n"
+    );
+    assert_eq!(state.edits, 0);
+    assert!(!state.experiment.post_edit_pending);
+    assert_eq!(state.experiment.post_edit_fires, 0);
+    assert!(requests.lock().unwrap().iter().all(|r| r
+        .messages
+        .iter()
+        .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE)));
+    let _ = std::fs::remove_dir_all(&root);
+}

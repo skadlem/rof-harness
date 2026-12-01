@@ -91,14 +91,19 @@ pub fn apply_hunk(text: &str, search: &str, replace: &str) -> Result<String, Str
 }
 
 /// Tool description true to the policy: under `--exec-policy any` no list
-/// applies, so the model must not be told the command is "allowlisted".
-pub(crate) fn policy_wording(policy: &Policy, desc: &str) -> String {
-    if policy.allow_any_cmd {
+/// applies, so the model must not be told the command is "allowlisted",
+/// and `describe_returns` appends the tool's exact return-shape clause.
+pub(crate) fn policy_wording(policy: &Policy, desc: &str, return_shape: &str) -> String {
+    let mut out = if policy.allow_any_cmd {
         desc.replace("one allowlisted command", "one command")
             .replace("an allowlisted check", "a check")
     } else {
         desc.to_string()
+    };
+    if policy.describe_returns {
+        out.push_str(return_shape);
     }
+    out
 }
 
 /// Exact match or `prefix + " "` boundary match (`cargo test` covers

@@ -333,3 +333,122 @@ async fn run_system_prefix_is_static_and_file_map_frozen() {
     assert!(prev.content.ends_with(tail));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn honesty_clause_and_post_edit_check_defaults_keep_request_byte_identical() {
+    let root = run_tmp("opt-in-defaults");
+    std::fs::write(root.join("a.rs"), "v1\n").unwrap();
+    let registry = run_registry(&root);
+    let mut s1 = LoopState::new();
+    let mut s2 = LoopState::new();
+    for s in [&mut s1, &mut s2] {
+        s.phase = Phase::Running;
+        s.apply_input(Input::User("go".into()));
+        s.admit_steering();
+    }
+    let default_cfg = RunConfig::default();
+    assert!(!default_cfg.honesty_clause);
+    assert!(!default_cfg.post_edit_check);
+    let r1 = build_request(&mut s1, &registry, &root, &default_cfg);
+    let r2 = build_request(
+        &mut s2,
+        &registry,
+        &root,
+        &RunConfig {
+            honesty_clause: false,
+            post_edit_check: false,
+            ..RunConfig::default()
+        },
+    );
+    assert_eq!(format!("{:?}", r1.messages), format!("{:?}", r2.messages));
+    assert!(!r1.messages[0].content.contains("--- grounding"));
+    assert!(!r1.messages[0]
+        .content
+        .contains(crate::request::HONESTY_CLAUSE));
+    assert!(r1
+        .messages
+        .iter()
+        .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn honesty_clause_is_static_in_system_prefix_across_turns() {
+    let root = run_tmp("honesty-static");
+    std::fs::write(root.join("a.rs"), "v1\n").unwrap();
+    let registry = run_registry(&root);
+    let mut state = LoopState::new();
+    state.phase = Phase::Running;
+    state.apply_input(Input::User("build it".into()));
+    state.admit_steering();
+    let cfg = RunConfig {
+        honesty_clause: true,
+        ..RunConfig::default()
+    };
+    let r1 = build_request(&mut state, &registry, &root, &cfg);
+    std::fs::write(root.join("b.rs"), "new\n").unwrap();
+    state.budget.counters_mut().steps = 2;
+    let r2 = build_request(&mut state, &registry, &root, &cfg);
+
+    let sys = &r1.messages[0].content;
+    let expected_section = format!("--- grounding\n{}", crate::request::HONESTY_CLAUSE);
+    let wf_pos = sys.find("--- workflow-contract").unwrap();
+    let gr_pos = sys.find(&expected_section).unwrap();
+    let fm_pos = sys.find("--- file-map").unwrap();
+    assert!(wf_pos < gr_pos && gr_pos < fm_pos, "{sys}");
+    assert_eq!(sys, &r2.messages[0].content);
+
+    let mut base_state = LoopState::new();
+    base_state.phase = Phase::Running;
+    base_state.apply_input(Input::User("build it".into()));
+    base_state.admit_steering();
+    let r_base = build_request(
+        &mut base_state,
+        &registry,
+        &root,
+        &RunConfig {
+            incentives: IncentivesLevel::Base,
+            honesty_clause: true,
+            ..RunConfig::default()
+        },
+    );
+    assert!(r_base.messages[0].content.contains(&expected_section));
+    assert!(!r_base.messages[0].content.contains("--- workflow-contract"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn post_edit_pending_does_not_double_append_when_verify_hold_is_some() {
+    let root = run_tmp("post-edit-hold");
+    let registry = run_registry(&root);
+    let mut state = LoopState::new();
+    state.phase = Phase::Running;
+    state.apply_input(Input::User("go".into()));
+    state.admit_steering();
+    state.experiment.post_edit_pending = true;
+    state.verify.hold = Some(VERIFY_NUDGE.into());
+    let cfg = RunConfig {
+        post_edit_check: true,
+        ..RunConfig::default()
+    };
+
+    let held = build_request(&mut state, &registry, &root, &cfg);
+    assert_eq!(
+        held.messages
+            .iter()
+            .filter(|m| m.content == VERIFY_NUDGE)
+            .count(),
+        1
+    );
+    assert!(held
+        .messages
+        .iter()
+        .all(|m| m.content != crate::request::POST_EDIT_CHECK_DIRECTIVE));
+
+    state.verify.hold.take();
+    let next = build_request(&mut state, &registry, &root, &cfg);
+    let last = next.messages.last().unwrap();
+    assert_eq!(last.role, "user");
+    assert_eq!(last.content, crate::request::POST_EDIT_CHECK_DIRECTIVE);
+    let _ = std::fs::remove_dir_all(&root);
+}

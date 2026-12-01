@@ -11,6 +11,10 @@ use std::collections::HashSet;
 use std::path::Path;
 
 pub(crate) const READ_STREAK_DIRECTIVE: &str = "You have read six files or search results in a row without making a successful edit or write. Decide whether you have enough evidence to make a change; if so, make the smallest useful change and check it. Otherwise, state the specific missing evidence and obtain it.";
+pub(crate) const HONESTY_CLAUSE: &str = "GROUNDING\nReport missing files, failed commands, and truncated or unverified outputs explicitly; never fabricate values, claim checks passed without observing their output, or assume [truncated] output succeeded.";
+pub(crate) const POST_EDIT_CHECK_DIRECTIVE: &str = "Post-edit check: based on the code before and after your recent edit, check which existing dependency relationships, callers, or prior assumptions changed and review them one by one. Re-check explicit constraints in the task instruction and run a concrete check before moving on (if an external service was already submitted or signaled ready, verify read-only).";
+pub(crate) const POST_EDIT_CHECK_CAP: u32 = 4;
+pub(crate) const POST_EDIT_CHECK_STRIDE: u32 = 3;
 
 impl LoopState {
     /// Transcript fold: the request is derived from the log, not held.
@@ -307,6 +311,9 @@ pub(crate) fn build_request(
         };
         sections.push(format!("--- workflow-contract\n{workflow}"));
     }
+    if cfg.honesty_clause {
+        sections.push(format!("--- grounding\n{HONESTY_CLAUSE}"));
+    }
     // Frozen by `run` at start; the lazy fallback keeps direct callers honest.
     if state.file_map.is_none() && state.pins.is_none() {
         let (map, pins) = freeze_context_head(workdir, &cfg.context_files);
@@ -374,6 +381,15 @@ pub(crate) fn build_request(
         messages.push(ProviderMessage {
             role: "user".into(),
             content: READ_STREAK_DIRECTIVE.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            thinking: None,
+        });
+    }
+    if state.experiment.post_edit_pending && state.verify.hold.is_none() {
+        messages.push(ProviderMessage {
+            role: "user".into(),
+            content: POST_EDIT_CHECK_DIRECTIVE.into(),
             tool_calls: Vec::new(),
             tool_call_id: None,
             thinking: None,

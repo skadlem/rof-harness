@@ -400,6 +400,27 @@ class HarborRofOptionsTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 RofOptions(runtime_dir=Path("/tmp"), **bad)
 
+    async def test_tool_return_shapes_honesty_clause_and_post_edit_check(self):
+        default = await self.run_agent()
+        for flag in (
+            "--tool-return-shapes",
+            "--honesty-clause",
+            "--post-edit-check",
+        ):
+            self.assertNotIn(flag, default)
+
+        argv = await self.run_agent(
+            tool_return_shapes=True,
+            honesty_clause=True,
+            post_edit_check=True,
+        )
+        for flag in (
+            "--tool-return-shapes",
+            "--honesty-clause",
+            "--post-edit-check",
+        ):
+            self.assertEqual(argv[argv.index(flag) + 1], "on")
+
     async def test_only_graded_exit_codes_pass(self):
         for code in (0, 3, 8):
             await self.run_agent(exit_code=code)

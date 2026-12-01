@@ -11,7 +11,7 @@ use provider_openai::EndpointProfile;
 
 use crate::workdir::resolve_log_path;
 
-pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--workdir must be a disposable dir: never /, $HOME, or the harness checkout) --model ID [--endpoint URL] [--api-key-env NAME] [--header NAME:VALUE] [--allow-cmd CMD...] [--allow-path DIR]... [--budget-steps N] [--budget-actions N] [--budget-tokens N] [--budget-spend-cents N] [--budget-wallclock-secs N] [--budget-shape gross|miss-plus-out] [--exec-policy allowlist|any] [--max-tokens N|omit] [--reasoning-effort LEVEL] [--steer on|off] [--streak-steer on|off] [--deliverable PATH]... [--deliverable-steer on|off] [--workflow legacy|minimal] [--observation-keep N] [--preserve-failed-checks on|off] [--rollback-scope all|errors] [--exec-output legacy|head-tail] [--stall-threshold N] [--budget-line legacy|requests] [--archive-output on|off] [--shell on|off] [--processes on|off] [--multi-edit on|off] [--stream on|off] [--mcp 'CMD ARGS']... [--context-file PATH]... [--proof-cmd CMD] [--completion-check CMD] [--self-verify on|off] [--repo-lookup on|off] [--repo-evidence on|off] [--incentives LEVEL] [--bets] [--compaction FRAC --context-capacity N --output-reserve N] [--checkpoint-sources on|off] [--history-read on|off] [--review on|off] [--procedure-file PATH]... [--dump-events PATH] [--log-path PATH] [--no-log] [--resume LOG] [--keep-thinking] [--thinking-keep N] [--collapse-hysteresis N] [--allow-dirty-workdir] [--allow-inert-spend-cap] [--pass-env NAME]... [--inherit-env on|off] [--exec-timeout-secs N] [--same-action-cycles N] [--agents FILE]
+pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--workdir must be a disposable dir: never /, $HOME, or the harness checkout) --model ID [--endpoint URL] [--api-key-env NAME] [--header NAME:VALUE] [--allow-cmd CMD...] [--allow-path DIR]... [--budget-steps N] [--budget-actions N] [--budget-tokens N] [--budget-spend-cents N] [--budget-wallclock-secs N] [--budget-shape gross|miss-plus-out] [--exec-policy allowlist|any] [--max-tokens N|omit] [--reasoning-effort LEVEL] [--steer on|off] [--streak-steer on|off] [--deliverable PATH]... [--deliverable-steer on|off] [--workflow legacy|minimal] [--observation-keep N] [--preserve-failed-checks on|off] [--rollback-scope all|errors] [--exec-output legacy|head-tail] [--stall-threshold N] [--budget-line legacy|requests] [--archive-output on|off] [--shell on|off] [--processes on|off] [--multi-edit on|off] [--stream on|off] [--mcp 'CMD ARGS']... [--context-file PATH]... [--proof-cmd CMD] [--completion-check CMD] [--self-verify on|off] [--tool-return-shapes on|off] [--honesty-clause on|off] [--post-edit-check on|off] [--repo-lookup on|off] [--repo-evidence on|off] [--incentives LEVEL] [--bets] [--compaction FRAC --context-capacity N --output-reserve N] [--checkpoint-sources on|off] [--history-read on|off] [--review on|off] [--procedure-file PATH]... [--dump-events PATH] [--log-path PATH] [--no-log] [--resume LOG] [--keep-thinking] [--thinking-keep N] [--collapse-hysteresis N] [--allow-dirty-workdir] [--allow-inert-spend-cap] [--pass-env NAME]... [--inherit-env on|off] [--exec-timeout-secs N] [--same-action-cycles N] [--agents FILE]
 --budget-tokens N: cumulative token cap (0 = uncapped; default preset 50000)
 --budget-spend-cents N: spend cap in USD cents (0 = uncapped; default preset 400 = $4.00)
 --budget-wallclock-secs N: wallclock cap in seconds (N > 0; default 900s preset or 3600s when budget flags are set)
@@ -49,6 +49,9 @@ pub(crate) const USAGE: &str = "usage: rof run --goal TEXT --workdir DIR (--work
 --repo-evidence on|off: enriched bounded definition/test/config candidates; requires --repo-lookup on (default off)
 --completion-check CMD: exact public test command checked on Done, at most one repair and two checks within the original caps; argv, no shell; cannot combine with --review on (default unset)
 --self-verify on|off: opt-in one-shot in-context self-verification hold before Done; conflicts with --completion-check and --review on (default off)
+--tool-return-shapes on|off: opt-in return-shape clauses on exec/test/view/search tool descriptions (default off)
+--honesty-clause on|off: opt-in static GROUNDING clause in the system prefix (default off)
+--post-edit-check on|off: opt-in throttled L1 post-edit dependency and constraint check tail directive (default off)
 --review on|off: opt-in adversarial defect review (view/search/exec, workspace reset post-review) and warm repair continuation; default off
 --procedure-file PATH: add a validated JSON procedure record (repeatable); only case-insensitive literal cue matches are injected, with bounded text and explicit source repositories
 exit codes: 0 done, 2 usage/parse, 3 run failure (halt/cancel/provider), 4 missing credentials, 5 log failure, 6 snapshot failure, 7 input/config failure, 8 unmet completion predicate";
@@ -166,6 +169,9 @@ pub(crate) struct Args {
     pub repo_evidence: bool,
     pub multi_edit: bool,
     pub self_verify: bool,
+    pub tool_return_shapes: bool,
+    pub honesty_clause: bool,
+    pub post_edit_check: bool,
     pub review: bool,
     pub procedure_files: Vec<PathBuf>,
     /// `--agents FILE`: validated stage-1 agent tree (spawn/wait tools).
@@ -291,6 +297,9 @@ struct RunBuilder {
     repo_evidence: Option<bool>,
     multi_edit: Option<bool>,
     self_verify: bool,
+    tool_return_shapes: bool,
+    honesty_clause: bool,
+    post_edit_check: bool,
     review: bool,
     procedure_files: Vec<PathBuf>,
     agents: Option<crate::agents::Config>,
@@ -445,6 +454,21 @@ fn set_review(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
 
 fn set_self_verify(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
     b.self_verify = parse_toggle("--self-verify", v)?;
+    Ok(())
+}
+
+fn set_tool_return_shapes(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    b.tool_return_shapes = parse_toggle("--tool-return-shapes", v)?;
+    Ok(())
+}
+
+fn set_honesty_clause(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    b.honesty_clause = parse_toggle("--honesty-clause", v)?;
+    Ok(())
+}
+
+fn set_post_edit_check(b: &mut RunBuilder, v: Option<String>) -> Result<(), String> {
+    b.post_edit_check = parse_toggle("--post-edit-check", v)?;
     Ok(())
 }
 
@@ -911,6 +935,21 @@ const RUN_FLAGS: &[Flag<RunBuilder>] = &[
         set: set_self_verify,
     },
     Flag {
+        name: "--tool-return-shapes",
+        takes_value: true,
+        set: set_tool_return_shapes,
+    },
+    Flag {
+        name: "--honesty-clause",
+        takes_value: true,
+        set: set_honesty_clause,
+    },
+    Flag {
+        name: "--post-edit-check",
+        takes_value: true,
+        set: set_post_edit_check,
+    },
+    Flag {
         name: "--procedure-file",
         takes_value: true,
         set: set_procedure_file,
@@ -1263,6 +1302,9 @@ fn parse_cmd(argv: &[String], cmd: &str, usage: &str) -> Result<Args, String> {
         repo_evidence: b.repo_evidence.unwrap_or(false),
         multi_edit: b.multi_edit.unwrap_or(false),
         self_verify: b.self_verify,
+        tool_return_shapes: b.tool_return_shapes,
+        honesty_clause: b.honesty_clause,
+        post_edit_check: b.post_edit_check,
         review: b.review,
         procedure_files: b.procedure_files,
         agents: b.agents,
@@ -1459,6 +1501,8 @@ pub(crate) fn run_config(args: &Args) -> RunConfig {
         stall_threshold: args.stall_threshold.unwrap_or(dflt.stall_threshold),
         budget_requests: args.budget_requests,
         self_verify: args.self_verify,
+        honesty_clause: args.honesty_clause,
+        post_edit_check: args.post_edit_check,
         ..RunConfig::default()
     };
     cfg.thinking_keep = args.thinking_keep.unwrap_or(dflt.thinking_keep);
@@ -1588,6 +1632,9 @@ mod tests {
                 repo_evidence: false,
                 multi_edit: false,
                 self_verify: false,
+                tool_return_shapes: false,
+                honesty_clause: false,
+                post_edit_check: false,
                 review: false,
                 procedure_files: Vec::new(),
                 agents: None,
@@ -2554,5 +2601,45 @@ mod tests {
         assert!(parse_args(&run_min(&["--exec-timeout-secs", "0"])).is_err());
         assert!(parse_args(&run_min(&["--inherit-env", "maybe"])).is_err());
         assert!(parse_args(&run_min(&["--same-action-cycles", "-1"])).is_err());
+    }
+
+    #[test]
+    fn tool_return_shapes_honesty_clause_and_post_edit_check_flags() {
+        let defaults = parse_args(&run_min(&[])).unwrap();
+        assert!(!defaults.tool_return_shapes);
+        assert!(!defaults.honesty_clause);
+        assert!(!defaults.post_edit_check);
+        assert!(!run_config(&defaults).honesty_clause);
+        assert!(!run_config(&defaults).post_edit_check);
+
+        let enabled = parse_args(&run_min(&[
+            "--tool-return-shapes",
+            "on",
+            "--honesty-clause",
+            "on",
+            "--post-edit-check",
+            "on",
+        ]))
+        .unwrap();
+        assert!(enabled.tool_return_shapes);
+        assert!(enabled.honesty_clause);
+        assert!(enabled.post_edit_check);
+        let cfg = run_config(&enabled);
+        assert!(cfg.honesty_clause);
+        assert!(cfg.post_edit_check);
+
+        let off = parse_args(&run_min(&[
+            "--tool-return-shapes=off",
+            "--honesty-clause=off",
+            "--post-edit-check=off",
+        ]))
+        .unwrap();
+        assert!(!off.tool_return_shapes);
+        assert!(!off.honesty_clause);
+        assert!(!off.post_edit_check);
+
+        assert!(parse_args(&run_min(&["--tool-return-shapes", "maybe"])).is_err());
+        assert!(parse_args(&run_min(&["--honesty-clause", "maybe"])).is_err());
+        assert!(parse_args(&run_min(&["--post-edit-check", "maybe"])).is_err());
     }
 }

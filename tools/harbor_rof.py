@@ -65,6 +65,9 @@ class RofOptions(InstalledAgentOptions):
     exec_timeout_secs: int = Field(default=600, gt=0)
     same_action_cycles: int = Field(default=10, ge=0)
     self_verify: bool = False
+    tool_return_shapes: bool = False
+    honesty_clause: bool = False
+    post_edit_check: bool = False
     review: bool = False
     stream: bool = True
 
@@ -285,6 +288,12 @@ class RofAgent(BaseInstalledAgent):
             args.extend(("--allow-path", path))
         if self.options.self_verify:
             args.extend(("--self-verify", "on"))
+        if self.options.tool_return_shapes:
+            args.extend(("--tool-return-shapes", "on"))
+        if self.options.honesty_clause:
+            args.extend(("--honesty-clause", "on"))
+        if self.options.post_edit_check:
+            args.extend(("--post-edit-check", "on"))
         if self.options.review:
             args.extend(("--review", "on"))
         if self.options.stream:
@@ -386,6 +395,9 @@ def _check_usage_context() -> None:
     assert default.exec_timeout_secs == 600
     assert default.same_action_cycles == 10
     assert default.stream is True
+    assert default.tool_return_shapes is False
+    assert default.honesty_clause is False
+    assert default.post_edit_check is False
     assert RofOptions(runtime_dir=Path("/tmp"), thinking_keep=256).thinking_keep == 256
     try:
         RofOptions(runtime_dir=Path("/tmp"), thinking_keep=-1)

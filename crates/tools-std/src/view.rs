@@ -5,7 +5,9 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome};
 
-use crate::common::{cap_chars, parse_args, path_err, OUT_CAP, READ_FILE_CAP, VIEW_CAP};
+use crate::common::{
+    cap_chars, parse_args, path_err, policy_wording, OUT_CAP, READ_FILE_CAP, VIEW_CAP,
+};
 use crate::policy::Policy;
 
 /// `max_bytes` narrows the read, never widens it: the output bound is
@@ -101,7 +103,11 @@ impl Tool for ViewTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "view".to_string(),
-            description: "read a file under the tool root, byte-capped; optional 1-indexed offset pages by line".to_string(),
+            description: policy_wording(
+                &self.policy,
+                "read a file under the tool root, byte-capped; optional 1-indexed offset pages by line",
+                " Returns file text capped at 32k chars; oversized reads end with [truncated] (or a [Showing lines X-Y of N. Use offset=Z to continue.] notice when offset is set).",
+            ),
             schema: view_schema(),
         }
     }

@@ -1308,6 +1308,98 @@ mod tests {
         assert!(t.starts_with("run a check, parsed") && !t.contains("allowlisted"));
     }
 
+    #[test]
+    fn describe_returns_false_keeps_baseline_descriptions_byte_identical() {
+        use tool_core::Tool;
+        let root = tmp_root();
+        let base_exec_strict = "run one allowlisted command, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. For scripts, write a file under the tool root, then execute it.";
+        let base_exec_any = "run one command, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. For scripts, write a file under the tool root, then execute it.";
+        let base_test_strict = "run an allowlisted check, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. Report a PASS/FAIL verdict.";
+        let base_test_any = "run a check, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. Report a PASS/FAIL verdict.";
+        let base_view =
+            "read a file under the tool root, byte-capped; optional 1-indexed offset pages by line";
+        let base_search = "literal substring search over files under the tool root";
+
+        let strict = policy(&root);
+        assert!(!strict.describe_returns);
+        assert_eq!(
+            exec_tool(strict.clone()).definition().description,
+            base_exec_strict
+        );
+        assert_eq!(
+            test_tool(strict.clone()).definition().description,
+            base_test_strict
+        );
+        assert_eq!(
+            view_tool(strict.clone()).definition().description,
+            base_view
+        );
+        assert_eq!(search_tool(strict).definition().description, base_search);
+
+        let any_ht = head_tail_any(&root);
+        assert!(!any_ht.describe_returns);
+        assert_eq!(
+            exec_tool(any_ht.clone()).definition().description,
+            base_exec_any
+        );
+        assert_eq!(
+            test_tool(any_ht.clone()).definition().description,
+            base_test_any
+        );
+        assert_eq!(
+            view_tool(any_ht.clone()).definition().description,
+            base_view
+        );
+        assert_eq!(search_tool(any_ht).definition().description, base_search);
+    }
+
+    #[test]
+    fn describe_returns_true_appends_exact_return_shapes() {
+        use tool_core::Tool;
+        let root = tmp_root();
+        let exec_legacy_clause = " Returns stdout, plus stderr under a [stderr] header when non-empty. Non-zero exit appends [exit N] (or [killed by signal]) and still returns command output. Output over 32k chars is cut and ends with [truncated] — never assume truncated output passed.";
+        let exec_ht_clause = " Returns stdout, plus stderr under a [stderr] header when non-empty. Non-zero exit starts with [exit N] (or [killed by signal]) and still returns command output; timeouts return partial output. Output over 32k chars keeps head and tail with an omission marker and ends with [truncated] — never assume truncated output passed.";
+        let test_clause = " Returns 'PASS: <cmd>' or 'FAIL: <cmd>' followed by condensed stdout/stderr; output over 32k chars ends with [truncated] — never assume truncated output passed.";
+        let view_clause = " Returns file text capped at 32k chars; oversized reads end with [truncated] (or a [Showing lines X-Y of N. Use offset=Z to continue.] notice when offset is set).";
+        let search_clause = " Returns 'path:line: text' matches (default up to 50, max 200); skipped >64MB files append a count note; output over 32k chars ends with [truncated].";
+
+        let strict_legacy = Arc::new(Policy {
+            describe_returns: true,
+            ..Policy::for_root(root.clone())
+        });
+        assert_eq!(
+            exec_tool(strict_legacy.clone()).definition().description,
+            format!("run one allowlisted command, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. For scripts, write a file under the tool root, then execute it.{exec_legacy_clause}")
+        );
+        assert_eq!(
+            test_tool(strict_legacy.clone()).definition().description,
+            format!("run an allowlisted check, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. Report a PASS/FAIL verdict.{test_clause}")
+        );
+        assert_eq!(
+            view_tool(strict_legacy.clone()).definition().description,
+            format!("read a file under the tool root, byte-capped; optional 1-indexed offset pages by line{view_clause}")
+        );
+        assert_eq!(
+            search_tool(strict_legacy).definition().description,
+            format!("literal substring search over files under the tool root{search_clause}")
+        );
+
+        let any_ht = Arc::new(Policy {
+            allow_any_cmd: true,
+            head_tail_output: true,
+            describe_returns: true,
+            ..Policy::for_root(root)
+        });
+        assert_eq!(
+            exec_tool(any_ht.clone()).definition().description,
+            format!("run one command, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. For scripts, write a file under the tool root, then execute it.{exec_ht_clause}")
+        );
+        assert_eq!(
+            test_tool(any_ht).definition().description,
+            format!("run a check, parsed into argv without a shell. Pipes, redirection and command chaining do not work; stdin is closed. Quote arguments containing spaces. Report a PASS/FAIL verdict.{test_clause}")
+        );
+    }
+
     // --- test tool verdict ---
 
     #[tokio::test]

@@ -215,6 +215,9 @@ pub struct Experiment {
     pub(crate) streak_crossed: bool,
     pub(crate) streak_pending: bool,
     pub(crate) streak_write_seen: bool,
+    pub(crate) post_edit_pending: bool,
+    pub(crate) post_edit_last_edits: u32,
+    pub(crate) post_edit_fires: u32,
     /// Ablation observability (Bet B→+A→+C): verdict/assessment counters
     /// for the run-end report. Never drives behavior.
     pub ablation: bets::AblationMetrics,

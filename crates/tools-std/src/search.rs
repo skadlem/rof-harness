@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tool_core::{Invocation, Tool, ToolDefinition, ToolError, ToolOutcome};
 
-use crate::common::{cap_chars, parse_args, path_err, OUT_CAP, READ_FILE_CAP};
+use crate::common::{cap_chars, parse_args, path_err, policy_wording, OUT_CAP, READ_FILE_CAP};
 use crate::policy::{resolve_under, Policy};
 
 pub struct SearchTool {
@@ -122,7 +122,11 @@ impl Tool for SearchTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "search".to_string(),
-            description: "literal substring search over files under the tool root".to_string(),
+            description: policy_wording(
+                &self.policy,
+                "literal substring search over files under the tool root",
+                " Returns 'path:line: text' matches (default up to 50, max 200); skipped >64MB files append a count note; output over 32k chars ends with [truncated].",
+            ),
             schema: search_schema(),
         }
     }
