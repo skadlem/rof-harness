@@ -15,7 +15,7 @@ retention artifact also received reward 1 during an interrupted attempt whose
 provider accounting was incomplete. Neither establishes general capability
 improvement, and the other experimental tool mechanisms remain unmeasured on
 benchmark tasks and opt-in. Review/repair (`--review on`) runs an adversarial
-fresh-context review (`view`/`search`/`exec`, `16`-call cap, `32K` patch
+fresh-context review (`view`/`search`/`exec`, `48`-call cap + forced toolless JSON verdict, `32K` patch
 preview, fenced/raw JSON parser, post-review `tree.reset_to` to clean any
 reviewer `exec` side effects) in `.rof-review.jsonl`, then continues with warm
 repair inside the primary `LoopState` (preserving prefix cache and appending to

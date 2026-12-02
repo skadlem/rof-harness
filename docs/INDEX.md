@@ -13,6 +13,7 @@ Update this file in the same commit as adding, superseding or voiding a note.
 | Why something is the way it is | [decisions.md](decisions.md) (decision log, with measurements) |
 | How the system works | [architecture.md](architecture.md) |
 | Ordered plan | [roadmap.md](roadmap.md) |
+| Summary of TB4.1.0 ablations & negative results | [2026-12-02-tb41-ablation-case-study.md](experiments/2026-12-02-tb41-ablation-case-study.md) |
 
 ## Plans
 
@@ -86,6 +87,7 @@ Update this file in the same commit as adding, superseding or voiding a note.
 - [tb41-phase3-arm1b-dev3](experiments/2026-12-02-tb41-phase3-arm1b-dev3.md) — Phase 3 `arm1b` (`--tool-return-shapes on --honesty-clause on --post-edit-check on`, `runtime-bundle-3de32e770288cf93`, 3 dev tasks off-peak, `¥2.60`, `¥43.64 CNY` left): `1/2` native solves (`payments-pipeline-fix` `3/3` `1.0` primary pass, `intrastat-meldung` `43/47`) + `bun` cold-build `VerifierTimeoutError` graded `28/37` via separate `$0.00` replay (`74/87` = `85.1%` vs Control `73/87`, `self_verify` v1 `80/87`); stops before Holdout, all 3 flags stay opt-in · **record**
 - [tb41-phase3-arm1a-payments](experiments/2026-12-02-tb41-phase3-arm1a-payments.md) — Phase 3 `arm1a` attribution check (`--tool-return-shapes on --honesty-clause on`, `pec=0`, `payments-pipeline-fix`, `runtime-bundle-3de32e770288cf93`, `¥3.00` PEAK, `¥40.44 CNY` left): **`3/3 1.0`** in primary pass (`199t`, `99.06%` cache, `56,922 ms` CTRF, `0` leaks), proving `--post-edit-check` non-causal (`--post-edit-check` rejected/off; static `arm1a` stays opt-in) · **record**
 - [tb41-phase3-arm1a-and-effort-probe](experiments/2026-12-02-tb41-phase3-arm1a-and-effort-probe.md) — Phase 3 `arm1a` 3-task screen (`bun` `28/37`, `intrastat` **`46/47`** tied high, `payments` **`3/3 1.0`**) + `reasoning_effort` API probe (`low` `624` vs `high` `704` `-11.36%` / `omitted` `819` `-23.81%`, `<30%` so `arm1a_low` skipped at `¥0.00`): **`1/3` solves, `77/87` (`88.5%`, `+4` vs Control Run 1), `98.76%` cache, `¥0.77` off-peak (`¥39.67 CNY` left)**; static `arm1a` stays opt-in · **record**
+- [tb41-ablation-case-study](experiments/2026-12-02-tb41-ablation-case-study.md) — case study synthesizing `132` TB 4.1.0 Harbor trials (`deepseek-flash`): prefix caching (`62.4% → 92.9%`), silent `600s` retry billing fix (`$0.5777` logged vs `$0.88` billed), negative ablation ledger (`--shell`, `--review`, `--self-verify`, `--post-edit-check`), and `56`-WAL failure taxonomy (`6/11` `insufficient validation`, `0/13` `mislocalization`) · **record**
 
 ## Reviews (independent verdicts)
 
