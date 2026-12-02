@@ -1,9 +1,12 @@
 # Session handoff · 2026-12-02
 
-## Pick up here: Phase 3 attribution complete (`arm1a` `payments 1.0`, `pec=0`, `¥3.00` PEAK, `¥40.44 CNY` left)
+## Pick up here: Phase 3 `arm1a` 3-task screen & `reasoning_effort` probe complete (`77/87` `88.5%`, `¥39.67 CNY` left)
 
-Phase 3's budget-capped 3-task `arm1b` screen (`¥2.60 CNY` off-peak) + single-task `arm1a` attribution check (`¥3.00 CNY` PEAK after `¥0.20` delayed settlement = `¥5.80 CNY` total Phase 3 live spend, `0` leaks) completed cleanly (`runtime-bundle-3de32e770288cf93`), proving `--post-edit-check` non-causal:
+Phase 3 completed both the `arm1a` (`--tool-return-shapes on --honesty-clause on`, `pec=0`) and `arm1b` (`+ --post-edit-check on`) `3`-task screens (`6` Harbor trials total across `runtime-bundle-3de32e770288cf93`, `¥6.57 CNY` total from `¥46.24 -> ¥39.67 CNY`, `0` contamination leaks) plus a live `reasoning_effort` probe (`target/tb41-phase3-20261201/effort-probe.json`):
 
+- **Phase 3 `arm1a` 3-task dev screen & `reasoning_effort` probe ([2026-12-02-tb41-phase3-arm1a-and-effort-probe](docs/experiments/2026-12-02-tb41-phase3-arm1a-and-effort-probe.md)):**
+  - Live probe (`deepseek-flash`, `max_tokens=4096`): `omitted` `819` (`1,483` out, `9.10s`), `low` `624` (`1,235` out, `7.00s`, **`-23.81%` / `-11.36%`** vs `high`), `high` `704` (`1,406` out, `7.93s`) — `<30%`, so conditional `arm1a_low` was skipped at `¥0.00`.
+  - `arm1a` (`3/3` native graded, `0` infra via `environment_build_timeout_multiplier=3.0`): `payments-pipeline-fix` **`3/3 1.0`** (`199t`, `¥3.00` PEAK), `bun-sourcemap-leak` `28/37` (`50t`, `¥0.29`, `96.51%` cache), `intrastat-meldung` **`46/47`** (`92t`, `¥0.48`, `98.14%` cache, `case-C21` only fail) -> **`1/3` solves, `77/87` (`88.5%`, `+4` vs Control Run 1 `73/87`), `98.76%` cache (`138.76x` `in/out`)**, `¥0.77` off-peak on these `2` trials (`¥39.67 CNY` left). Static `arm1a` stays opt-in (`default off`).
 - **Phase 3 `arm1a` `payments-pipeline-fix` attribution check ([2026-12-02-tb41-phase3-arm1a-payments](docs/experiments/2026-12-02-tb41-phase3-arm1a-payments.md)):**
   - `--tool-return-shapes on --honesty-clause on` (`post_edit_check=False`, `pec=0` verified in WAL) solved **`payments-pipeline-fix` `3/3 (1.0)`** in its primary pass (`199t`, `99.06%` cache, `159.89` `in/out`, `1.50` `unc/out`, `56,922 ms` CTRF, `supervisorctl` restarts, `¥3.00` PEAK, `¥43.44 → ¥40.44 CNY`). Rules `--post-edit-check` non-causal (`stays off`); static `arm1a` remains opt-in (`2/2` primary pass across `arm1a`+`arm1b` vs `0/2` Control on `payments`).
 - **Phase 3 `arm1b` 3-task dev screen ([2026-12-02-tb41-phase3-arm1b-dev3](docs/experiments/2026-12-02-tb41-phase3-arm1b-dev3.md)):**
@@ -32,16 +35,16 @@ Phase 3's budget-capped 3-task `arm1b` screen (`¥2.60 CNY` off-peak) + single-t
   - Frozen bundle: `target/phase3-runtime-20261201/rof` (SHA-256 `3de32e770288cf935395f16d8c786fcd6676b5b5e45dc8305e6280288d64bf71`, `RofAgent.version()` = **`runtime-bundle-3de32e770288cf93`**).
   - Runner: `target/tb41-phase3-20261201/run_phase3.py` (strictly sequential, UTC+8 peak guard w/ opt-in `--allow-peak`, `environment_build_timeout_multiplier=3.0`, logs `os.getloadavg()`, `prefill_per_output` / `uncached_per_output`, and `.rof-events.jsonl` `Attempt` `post_edit_checks`); `--dry-run` verified across `control`, `arm1a`, `arm1b`, and `holdout` (`12` scheduled rows).
 
-### Live state (2026-12-02 14:43 UTC+8, DeepSeek PEAK `14:00–18:00 UTC+8` until `18:00 UTC+8`)
+### Live state (2026-12-02 18:42 UTC+8, DeepSeek OFF-PEAK until `09:00 UTC+8` Thu)
 
-1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥40.44 CNY`** (after `¥2.60 CNY` off-peak `arm1b` + `¥0.20` delayed settlement + `¥3.00 CNY` PEAK `arm1a` `payments`). `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
+1. **Balances:** Pi key (`~/.pi/agent/auth.json`): **`¥39.67 CNY`** (after `¥6.57 CNY` across all `6` Phase 3 trials + effort probe: `¥2.60` `arm1b` + `¥0.20` settlement + `¥3.00` PEAK `arm1a` `payments` + `¥0.77` off-peak `arm1a` `bun`/`intrastat`). `.env.deepseek`: **`$0.14 USD`**. `~/.config/jcode/deepseek.env` is dead; do not use it.
 2. **Disk headroom:** `/` **`13G` free** (`91%` used on `/dev/nvme0n1p8`); `/var/lib/docker` **`24G` free** (`47%` used on `/dev/nvme0n1p9`). Always build with **`CARGO_INCREMENTAL=0`**.
-3. **Pick up next (awaiting owner direction; `¥40.44 CNY` reserved):**
-   - Option A (runtime cost reduction): test lower `--thinking-keep N` / `--collapse-hysteresis H` on dev to shrink cached `O(T²)` prefill (`115.57x–178.25x`).
-   - Option B (optional `arm1a` expansion or pause): only if isolating static `--tool-return-shapes on --honesty-clause on` on more dev tasks off-peak, vs stopping paid TB4.1 runs here (`--post-edit-check` ruled non-causal and stays off).
+3. **Pick up next (awaiting owner direction; `¥39.67 CNY` reserved):**
+   - Option A (`arm1a + --self-verify on` or expanded dev): test whether combining static `arm1a` (`77/87`) with validated `--self-verify on` v1 (`bun` `33/37`, `vf2` `60/60`) beats both on dev, OR close Phase 3 discovery cleanly.
+   - Option B (runtime prefill reduction outside `reasoning_effort`): `reasoning_effort="low"` only cut `11.36%` vs `high` on `deepseek-flash` (`<30%`), so test `--thinking-keep N` / `--collapse-hysteresis H` if optimizing per-run cost.
 4. **Prior frozen bundles & active ledgers:**
    - Phase 1+1b Control (`ae7516a`): `target/phase1-runtime-20261126/rof` (`runtime-bundle-97f88014c62dc1f2`); Phase 2B `review_v2` (`60c02c8`): `target/phase2-review-v2-20261127/rof` (`runtime-bundle-f2bd2865ba17ff35`); Phase 2 `self_verify_v2` (`e830230`): `target/phase2-self-verify-v2-20261128/rof` (`runtime-bundle-c6c41771628ca956`); Phase 3 (`target/phase3-runtime-20261201/rof`): `runtime-bundle-3de32e770288cf93`.
-   - Active ledgers/logs: `target/tb41-phase3-20261201/` (`ledger.jsonl`, `phase3-arm1b-dev3.log`, `phase3-arm1a-payments.log`, `replay_bun_artifact.py`, `run_phase3.py`), `target/tb41-holdout-preflight-20261201/fresh-holdout-manifest.json`, `target/tb41-holdout-20261128/`, `target/tb41-phase2-20261126/`.
+   - Active ledgers/logs: `target/tb41-phase3-20261201/` (`ledger.jsonl`, `phase3-arm1b-dev3.log`, `phase3-arm1a-payments.log`, `phase3-arm1a-dev2.log`, `effort-probe.json`, `replay_bun_artifact.py`, `run_phase3.py`), `target/tb41-holdout-preflight-20261201/fresh-holdout-manifest.json`, `target/tb41-holdout-20261128/`, `target/tb41-phase2-20261126/`.
 
 ## Earlier 2026-11-27..29 (Phase 1+1b, Phase 2 Dev & 4-Holdout Gate)
 
